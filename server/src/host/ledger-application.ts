@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { AppHost, AppHostConfig, AuditTrail, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SqlAuditRepository, SqlSessionRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { PaddleApiKey, PaddleClient, PaddleWebhookSignature } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import type { IPaddleHttp } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
-import { CentralLoginSubjectVerifier, CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { CentralLoginTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-pragmatic'
 import type { IHttpClient } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import { LedgerApiLink, LedgerApiRoutes } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
@@ -15,6 +15,7 @@ import { LedgerComponent } from '../config/ledger-component.js'
 import type { LedgerSettings } from '../config/ledger-settings.js'
 import { LedgerApiService } from '../ledger/ledger-api-service.js'
 import { LedgerService } from '../ledger/ledger-service.js'
+import { PendingAdminBindingVerifier } from '../ledger/pending-admin-binding-verifier.js'
 import { EntitlementDispatcher } from '../outbox/entitlement-dispatcher.js'
 import { PaddleBilling } from '../paddle/paddle-billing.js'
 import { PaddleWebhookEndpoint } from '../paddle/paddle-webhook-endpoint.js'
@@ -83,7 +84,8 @@ export class LedgerApplication
 
         const paddle = new PaddleClient(settings.PaddleApiUrl, await PaddleApiKey.FromFile(settings.PaddleApiKeyFile), seams.PaddleHttp)
         const signature = await PaddleWebhookSignature.FromFile(settings.PaddleWebhookSecretFile, settings.WebhookToleranceSeconds)
-        const verifier = new CentralLoginSubjectVerifier(new CentralLoginTokenVerifier({ Issuer: settings.CentralIssuer, Audience: settings.CentralAudience, Http: seams.CentralHttp, CaBundleFile: settings.OidcCaBundleFile }))
+        const centralTokens = new CentralLoginTokenVerifier({ Issuer: settings.CentralIssuer, Audience: settings.CentralAudience, Http: seams.CentralHttp, CaBundleFile: settings.OidcCaBundleFile })
+        const verifier = PendingAdminBindingVerifier.CustomerVerifier(centralTokens, ledger)
         const customers = new CustomerCallAuthenticator(LedgerApiLink.CredentialFromFile(settings.LedgerApiSecretFile), verifier)
 
         const publicUrl = settings.PublicUrl
@@ -100,7 +102,7 @@ export class LedgerApplication
 
         const routes = new RouteTable()
         new OidcLoginEndpoint(new OidcRelyingParty(flows, { CaBundleFile: settings.OidcCaBundleFile }), realm, gate).Register(routes)
-        new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole).MountOn(routes)
+        new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole, settings.CentralIssuer).MountOn(routes)
         new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers).MountOn(routes)
         const problems = new ProblemMapper(err => console.error(A.LogPrefix, err))
         const main = new AppHost(

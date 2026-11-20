@@ -33,6 +33,7 @@ export class StaffViews
             CampaignId: c.CampaignId,
             InvitationCode: c.InvitationCode,
             Admins: d.Admins.map(admin => admin.Subject.ToJson()),
+            PendingAdmins: d.PendingAdmins.map(p => ({ Issuer: p.Issuer, Email: p.Email, AddedAt: p.AddedAt.toISOString() })),
             People: d.People.map(p => ({ PersonId: p.PersonId, Name: p.Name, Email: p.Email, Role: p.Role })),
             Subscription: s === null ? null : {
                 PlanId: s.PlanId,

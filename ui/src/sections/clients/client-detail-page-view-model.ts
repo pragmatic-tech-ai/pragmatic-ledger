@@ -1,5 +1,6 @@
-import { Observable, ObservableCollection, RelayCommand } from '@pragmatic-tech-ai/mural/runtime'
-import type { ClientAdmin, ClientDetail, ClientPerson, PaymentReference, StatementDelivery } from '../../api/ledger-wire.js'
+import { Observable, ObservableCollection, RelayCommand, type ICommand } from '@pragmatic-tech-ai/mural/runtime'
+import type { ClientAdmin, ClientDetail, ClientPerson, NewAdminRequest, PaymentReference, PendingAdmin, StatementDelivery } from '../../api/ledger-wire.js'
+import { BoundCommand } from '../../shell/bound-command.js'
 import { LedgerFormat } from '../../shell/ledger-format.js'
 import { LedgerLabels } from '../../shell/ledger-labels.js'
 import { OptionViewModel } from '../../shell/option-view-model.js'
@@ -9,12 +10,12 @@ import { PageViewModel } from '../../shell/page-view-model.js'
 // One administrator of a client; Remove asks the page to remove it.
 export class AdminRowViewModel extends Observable
 {
-    private readonly removeCommand: RelayCommand
+    private readonly removeCommand: BoundCommand
 
-    public constructor(public readonly Admin: ClientAdmin, remove: RelayCommand)
+    public constructor(public readonly Admin: ClientAdmin, remove: ICommand)
     {
         super()
-        this.removeCommand = new RelayCommand(() => remove.Execute(this), () => remove.CanExecute(this))
+        this.removeCommand = new BoundCommand(remove, this)
     }
 
     public get Email(): string
@@ -32,7 +33,40 @@ export class AdminRowViewModel extends Observable
         return this.Admin.Subject
     }
 
-    public get RemoveCommand(): RelayCommand
+    public get RemoveCommand(): ICommand
+    {
+        return this.removeCommand
+    }
+}
+
+// A customer admin named by email, waiting to be bound to their central-login
+// subject at their first sign-in; Remove asks the page to drop it.
+export class PendingAdminRowViewModel extends Observable
+{
+    private readonly removeCommand: BoundCommand
+
+    public constructor(public readonly Pending: PendingAdmin, remove: ICommand)
+    {
+        super()
+        this.removeCommand = new BoundCommand(remove, this)
+    }
+
+    public get Email(): string
+    {
+        return this.Pending.Email
+    }
+
+    public get Issuer(): string
+    {
+        return this.Pending.Issuer
+    }
+
+    public get AddedLabel(): string
+    {
+        return LedgerFormat.Timestamp(this.Pending.AddedAt)
+    }
+
+    public get RemoveCommand(): ICommand
     {
         return this.removeCommand
     }
@@ -41,12 +75,12 @@ export class AdminRowViewModel extends Observable
 // One person of a client; Remove asks the page to remove them.
 export class PersonRowViewModel extends Observable
 {
-    private readonly removeCommand: RelayCommand
+    private readonly removeCommand: BoundCommand
 
-    public constructor(public readonly Person: ClientPerson, remove: RelayCommand)
+    public constructor(public readonly Person: ClientPerson, remove: ICommand)
     {
         super()
-        this.removeCommand = new RelayCommand(() => remove.Execute(this), () => remove.CanExecute(this))
+        this.removeCommand = new BoundCommand(remove, this)
     }
 
     public get Name(): string
@@ -64,7 +98,7 @@ export class PersonRowViewModel extends Observable
         return this.Person.Role
     }
 
-    public get RemoveCommand(): RelayCommand
+    public get RemoveCommand(): ICommand
     {
         return this.removeCommand
     }
@@ -138,11 +172,13 @@ export class StatementRowViewModel extends Observable
     }
 }
 
-// A client's detail: profile, administrators (add by Issuer / Subject / Email,
-// remove), people (add Name / Email / Role, remove), subscription with its
-// Paddle payment references, entitlement (hold with a reason / release, grant
-// a plan that is not offered for purchase) and statement deliveries. Every
-// mutation answers the whole updated detail, which replaces what is shown.
+// A client's detail: profile, administrators (add by Issuer / Subject /
+// Email, or by Issuer / Email alone as a pending admin bound at their first
+// sign-in; the issuer starts as the central login's; remove), people (add
+// Name / Email / Role, remove), subscription with its Paddle payment
+// references, entitlement (hold with a reason / release, grant a plan that is
+// not offered for purchase) and statement deliveries. Every mutation answers
+// the whole updated detail, which replaces what is shown.
 export class ClientDetailPageViewModel extends PageViewModel
 {
     private static readonly DetailProperty = 'Detail'
@@ -156,7 +192,8 @@ export class ClientDetailPageViewModel extends PageViewModel
     private static readonly SelectedGrantPlanProperty = 'SelectedGrantPlan'
     private static readonly HasGrantPlansProperty = 'HasGrantPlans'
     private static readonly HasNoGrantPlansProperty = 'HasNoGrantPlans'
-    private static readonly AdminFieldsRequired = 'Enter the administrator\'s issuer, subject and email.'
+    private static readonly AdminFieldsRequired = 'Enter the administrator\'s issuer and email (the subject may stay blank).'
+    private static readonly SubjectHint = 'Leave the subject blank to add the administrator by email: they become an administrator when they first sign in with that email, verified.'
     private static readonly PersonFieldsRequired = 'Enter the person\'s name, email and role.'
     private static readonly ReasonRequired = 'Enter the reason for the hold.'
     private static readonly PlanRequired = 'Choose the plan to grant.'
@@ -166,7 +203,7 @@ export class ClientDetailPageViewModel extends PageViewModel
     private static readonly PurchasedText = 'From the subscription'
     private static readonly Properties: readonly string[] = [
         'Name', 'ClientId', 'KindLabel', 'CreatedLabel', 'CampaignLabel', 'InvitationLabel',
-        'HasAdmins', 'HasNoAdmins', 'HasPeople', 'HasNoPeople',
+        'HasAdmins', 'HasNoAdmins', 'HasPendingAdmins', 'HasPeople', 'HasNoPeople',
         'HasSubscription', 'HasNoSubscription', 'SubscriptionPlan', 'SubscriptionStateLabel', 'PaddleSubscriptionId',
         'PaddleCustomerId', 'PaddleTransactionId', 'CurrentPeriodEndLabel', 'CancelsAtLabel', 'SubscriptionUpdatedLabel',
         'HasPaymentReferences', 'HasNoPaymentReferences',
@@ -177,6 +214,8 @@ export class ClientDetailPageViewModel extends PageViewModel
 
     private detail: ClientDetail | undefined
     private readonly admins = new ObservableCollection<AdminRowViewModel>()
+    private readonly pendingAdmins = new ObservableCollection<PendingAdminRowViewModel>()
+    private centralIssuer = ClientDetailPageViewModel.NoText
     private readonly people = new ObservableCollection<PersonRowViewModel>()
     private readonly paymentReferences = new ObservableCollection<PaymentReferenceRowViewModel>()
     private readonly statements = new ObservableCollection<StatementRowViewModel>()
@@ -192,6 +231,7 @@ export class ClientDetailPageViewModel extends PageViewModel
     private readonly backCommand: RelayCommand
     private readonly addAdminCommand: RelayCommand
     private readonly removeAdminCommand: RelayCommand
+    private readonly removePendingAdminCommand: RelayCommand
     private readonly addPersonCommand: RelayCommand
     private readonly removePersonCommand: RelayCommand
     private readonly holdCommand: RelayCommand
@@ -204,6 +244,7 @@ export class ClientDetailPageViewModel extends PageViewModel
         this.backCommand = new RelayCommand(() => this.Host.Back())
         this.addAdminCommand = this.Command(() => this.AddAdmin())
         this.removeAdminCommand = this.Command(row => this.RemoveAdmin(row))
+        this.removePendingAdminCommand = this.Command(row => this.RemovePendingAdmin(row))
         this.addPersonCommand = this.Command(() => this.AddPerson())
         this.removePersonCommand = this.Command(row => this.RemovePerson(row))
         this.holdCommand = this.Command(() => this.Hold())
@@ -263,6 +304,24 @@ export class ClientDetailPageViewModel extends PageViewModel
         return !this.HasAdmins
     }
 
+    // The admins named by email, waiting for their first sign-in.
+    public get PendingAdmins(): ObservableCollection<PendingAdminRowViewModel>
+    {
+        return this.pendingAdmins
+    }
+
+    public get HasPendingAdmins(): boolean
+    {
+        return (this.detail?.PendingAdmins.length ?? 0) > 0
+    }
+
+    // Explains the optional subject, under the add-administrator form.
+    public get AdminSubjectHint(): string
+    {
+        return ClientDetailPageViewModel.SubjectHint
+    }
+
+    // Starts as the central login's issuer (the ledger's setting); editable.
     public get NewAdminIssuer(): string
     {
         return this.newAdminIssuer
@@ -559,11 +618,12 @@ export class ClientDetailPageViewModel extends PageViewModel
     protected override async LoadCore(): Promise<boolean>
     {
         const generation = this.LoadGeneration
-        const [detail, plans] = await Promise.all([this.Host.Client.GetClient(this.clientId), this.Host.Client.ListPlans()])
+        const [detail, plans, issuer] = await Promise.all([this.Host.Client.GetClient(this.clientId), this.Host.Client.ListPlans(), this.CentralIssuer()])
         if (generation !== this.LoadGeneration)
         {
             return false
         }
+        this.OfferIssuer(issuer)
         const wasGrantable = this.HasGrantPlans
         const selected = this.selectedGrantPlan?.Value
         this.grantPlans.Batch(() =>
@@ -596,14 +656,52 @@ export class ClientDetailPageViewModel extends PageViewModel
         const issuer = this.newAdminIssuer.trim()
         const subject = this.newAdminSubject.trim()
         const email = this.newAdminEmail.trim()
-        if (issuer.length === 0 || subject.length === 0 || email.length === 0)
+        if (issuer.length === 0 || email.length === 0)
         {
             throw new Error(ClientDetailPageViewModel.AdminFieldsRequired)
         }
-        this.Apply(await this.Host.Client.AddAdmin(this.clientId, { Issuer: issuer, Subject: subject, Email: email }))
-        this.NewAdminIssuer = ClientDetailPageViewModel.NoText
+        const request: NewAdminRequest = subject.length === 0 ? { Issuer: issuer, Email: email } : { Issuer: issuer, Subject: subject, Email: email }
+        this.Apply(await this.Host.Client.AddAdmin(this.clientId, request))
+        this.NewAdminIssuer = this.centralIssuer
         this.NewAdminSubject = ClientDetailPageViewModel.NoText
         this.NewAdminEmail = ClientDetailPageViewModel.NoText
+    }
+
+    private async RemovePendingAdmin(row: unknown): Promise<void>
+    {
+        if (row instanceof PendingAdminRowViewModel)
+        {
+            this.Apply(await this.Host.Client.RemovePendingAdmin(this.clientId, row.Pending.Issuer, row.Pending.Email))
+        }
+    }
+
+    // The central login's issuer, asked once per page; '' when the ledger
+    // cannot say (the form then starts blank; the page still loads).
+    private async CentralIssuer(): Promise<string>
+    {
+        if (this.centralIssuer.length > 0)
+        {
+            return this.centralIssuer
+        }
+        try
+        {
+            return (await this.Host.Client.GetSettings()).CentralIssuer
+        }
+        catch
+        {
+            return ClientDetailPageViewModel.NoText
+        }
+    }
+
+    // Takes the central login's issuer; fills the issuer field unless staff typed another one.
+    private OfferIssuer(issuer: string): void
+    {
+        const untouched = this.newAdminIssuer.trim().length === 0 || this.newAdminIssuer === this.centralIssuer
+        this.centralIssuer = issuer
+        if (untouched)
+        {
+            this.NewAdminIssuer = issuer
+        }
     }
 
     private async RemoveAdmin(row: unknown): Promise<void>
@@ -672,6 +770,11 @@ export class ClientDetailPageViewModel extends PageViewModel
         {
             this.admins.Clear()
             detail.Admins.forEach(a => this.admins.Add(new AdminRowViewModel(a, this.removeAdminCommand)))
+        })
+        this.pendingAdmins.Batch(() =>
+        {
+            this.pendingAdmins.Clear()
+            detail.PendingAdmins.forEach(p => this.pendingAdmins.Add(new PendingAdminRowViewModel(p, this.removePendingAdminCommand)))
         })
         this.people.Batch(() =>
         {

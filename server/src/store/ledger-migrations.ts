@@ -23,10 +23,16 @@ export class LedgerMigrations extends SqlMigrationModule
         'CREATE TABLE ledger_paddle_events (event_id text PRIMARY KEY, event_type text NOT NULL, occurred_at timestamptz NOT NULL, received_at timestamptz NOT NULL, client_id text NULL)',
     ])
 
+    // Customer admins named by email, bound to their central-login subject at first sign-in (one client per email).
+    private static readonly V2 = new SqlMigration(2, [
+        'CREATE TABLE ledger_pending_admins (issuer text NOT NULL, email text NOT NULL, client_id text NOT NULL, added_at timestamptz NOT NULL, PRIMARY KEY (issuer, email))',
+        'CREATE INDEX ledger_pending_admins_client ON ledger_pending_admins (client_id)',
+    ])
+
     public readonly Name = 'ledger.records'
 
     public Migrations(): readonly SqlMigration[]
     {
-        return [LedgerMigrations.V1]
+        return [LedgerMigrations.V1, LedgerMigrations.V2]
     }
 }

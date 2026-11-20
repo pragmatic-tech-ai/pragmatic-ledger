@@ -46,7 +46,8 @@ resources PlansResources {
                             TextBlock [ Text = "Create or update a plan", Style = @LedgerSectionTitle, VerticalAlignment = Center ]
                         }
                         TextBlock [ Text = "Plan id", Style = @UiCaption, Foreground = @Fg2, Margin = (0,0,0,4) ]
-                        TextBox [ UsesNativeInput = true, Text = $PlanId, Placeholder = "e.g. team", Margin = (0,0,0,12) ]
+                        TextBox [ UsesNativeInput = true, Text = $PlanId, Placeholder = "e.g. team", Margin = (0,0,0,4) ]
+                        TextBlock [ Text = $PlanIdHint, Style = @UiCaption, Foreground = @Fg2, TextWrapping = Wrap, Margin = (0,0,0,12) ]
                         TextBlock [ Text = "Name", Style = @UiCaption, Foreground = @Fg2, Margin = (0,0,0,4) ]
                         TextBox [ UsesNativeInput = true, Text = $Name, Placeholder = "e.g. Team", Margin = (0,0,0,12) ]
                         TextBlock [ Text = "Description", Style = @UiCaption, Foreground = @Fg2, Margin = (0,0,0,4) ]

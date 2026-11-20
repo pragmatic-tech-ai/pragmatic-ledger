@@ -1,9 +1,10 @@
 import { BadRequestProblem, HttpMethod, JsonFields, RouteAuth } from '@pragmatic-tech-ai/pragmatic-app-host'
 import type { IAuditRepository, RequestContext, RouteDefinition, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { CentralLoginSubject, ClientKinds, EntitlementLimits } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
-import { PaddleReference, RegisterClientRequest } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
+import { PaddleReference } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import type { LedgerService } from '../ledger/ledger-service.js'
 import { StaffErrorCode, StaffProblem } from '../ledger/staff-problem.js'
+import { StaffIdRule } from './staff-id-rule.js'
 import { StaffViews } from './staff-views.js'
 
 /** The staff API's paths (under `/api/ledger/`). */
@@ -14,6 +15,7 @@ export class StaffApiPaths
     public static readonly Client = StaffApiPaths.Clients + '/:clientId'
     public static readonly Admins = StaffApiPaths.Client + '/admins'
     public static readonly RemoveAdmin = StaffApiPaths.Admins + '/remove'
+    public static readonly RemovePendingAdmin = StaffApiPaths.Admins + '/pending/remove'
     public static readonly ClientPeople = StaffApiPaths.Client + '/people'
     public static readonly RemovePerson = StaffApiPaths.ClientPeople + '/:personId/remove'
     public static readonly Grant = StaffApiPaths.Client + '/grant'
@@ -25,6 +27,7 @@ export class StaffApiPaths
     public static readonly Campaigns = StaffApiPaths.Base + 'campaigns'
     public static readonly Codes = StaffApiPaths.Campaigns + '/:campaignId/codes'
     public static readonly Audit = StaffApiPaths.Base + 'audit'
+    public static readonly Settings = StaffApiPaths.Base + 'settings'
 }
 
 /**
@@ -40,18 +43,25 @@ export class StaffApiRoutes
     private static readonly PersonIdParam = 'personId'
     private static readonly CampaignIdParam = 'campaignId'
     private static readonly MaxEmail = 254
+    private static readonly PathSeparator = '.'
+    private static readonly MaxIssuer = 512
+    private static readonly MaxSubject = 255
+    private static readonly IssuerPattern = /^https:\/\/\S+$/
     private static readonly MaxRole = 100
     private static readonly MaxReason = 500
     private static readonly EmailPattern = /^[^\s@]+@[^\s@]+$/
     private static readonly PositiveOrNull = ': must be a positive integer or null'
+    private static readonly PendingIssuerReason = ': an administrator added by email alone is bound at the central login, so the issuer must be '
     private static readonly F = {
         Kind: 'Kind', Name: 'Name', Issuer: 'Issuer', Subject: 'Subject', Email: 'Email', Role: 'Role', PlanId: 'PlanId',
         Reason: 'Reason', Description: 'Description', PaddlePriceId: 'PaddlePriceId', Offered: 'Offered', Limits: 'Limits',
         CampaignId: 'CampaignId', Code: 'Code', MaxUses: 'MaxUses', ExpiresAt: 'ExpiresAt',
         Clients: 'Clients', People: 'People', Plans: 'Plans', Entitlements: 'Entitlements', Campaigns: 'Campaigns', Entries: 'Entries',
+        CentralIssuer: 'CentralIssuer',
     } as const
 
-    public constructor(private readonly ledger: LedgerService, private readonly audit: IAuditRepository, private readonly staffRole: string)
+    /** `centralIssuer`: the central login's issuer, which the staff UI offers for a new customer admin. */
+    public constructor(private readonly ledger: LedgerService, private readonly audit: IAuditRepository, private readonly staffRole: string, private readonly centralIssuer: string)
     {
     }
 
@@ -76,11 +86,16 @@ export class StaffApiRoutes
                 const client = await this.ledger.CreateClient(fields.Enum(StaffApiRoutes.F.Kind, ClientKinds.All), fields.String(StaffApiRoutes.F.Name, { Max: ClientKinds.MaxNameLength }))
                 return StaffViews.Detail(await this.ledger.Detail(client.ClientId))
             }),
-            this.ClientPost(P.Admins, async (clientId, body) => this.ledger.AddAdmin(clientId, CentralLoginSubject.Parse(body))),
+            this.ClientPost(P.Admins, async (clientId, body) => this.AddAdmin(clientId, body)),
             this.ClientPost(P.RemoveAdmin, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Issuer, StaffApiRoutes.F.Subject])
-                await this.ledger.RemoveAdmin(clientId, fields.String(StaffApiRoutes.F.Issuer, { Max: 512 }), fields.String(StaffApiRoutes.F.Subject, { Max: 255 }))
+                await this.ledger.RemoveAdmin(clientId, fields.String(StaffApiRoutes.F.Issuer, { Max: StaffApiRoutes.MaxIssuer }), fields.String(StaffApiRoutes.F.Subject, { Max: StaffApiRoutes.MaxSubject }))
+            }),
+            this.ClientPost(P.RemovePendingAdmin, async (clientId, body) =>
+            {
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Issuer, StaffApiRoutes.F.Email])
+                await this.ledger.RemovePendingAdmin(clientId, fields.String(StaffApiRoutes.F.Issuer, { Max: StaffApiRoutes.MaxIssuer }), fields.String(StaffApiRoutes.F.Email, { Max: StaffApiRoutes.MaxEmail }))
             }),
             this.ClientPost(P.ClientPeople, async (clientId, body) =>
             {
@@ -96,7 +111,7 @@ export class StaffApiRoutes
             this.ClientPost(P.Grant, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.PlanId])
-                await this.ledger.GrantPlan(clientId, fields.String(StaffApiRoutes.F.PlanId, { Pattern: ClientKinds.IdPattern }))
+                await this.ledger.GrantPlan(clientId, StaffIdRule.Id.Read(fields, StaffApiRoutes.F.PlanId))
             }),
             this.ClientPost(P.Hold, async (clientId, body) =>
             {
@@ -115,7 +130,7 @@ export class StaffApiRoutes
                 const F = StaffApiRoutes.F
                 const fields = JsonFields.Of(body).OnlyKnown([F.PlanId, F.Name, F.Description, F.Limits, F.PaddlePriceId, F.Offered])
                 const plan = await this.ledger.UpsertPlan({
-                    PlanId: fields.String(F.PlanId, { Pattern: ClientKinds.IdPattern }),
+                    PlanId: StaffIdRule.Id.Read(fields, F.PlanId),
                     Name: fields.String(F.Name, { Max: ClientKinds.MaxNameLength }),
                     Description: fields.String(F.Description, { Min: 0, Max: 2000 }),
                     Limits: EntitlementLimits.Read(fields),
@@ -130,7 +145,7 @@ export class StaffApiRoutes
             {
                 const F = StaffApiRoutes.F
                 const fields = JsonFields.Of(body).OnlyKnown([F.CampaignId, F.Name])
-                const campaignId = fields.String(F.CampaignId, { Pattern: ClientKinds.IdPattern })
+                const campaignId = StaffIdRule.Id.Read(fields, F.CampaignId)
                 await this.ledger.CreateCampaign(campaignId, fields.String(F.Name, { Max: ClientKinds.MaxNameLength }))
                 return this.CampaignView(campaignId)
             }),
@@ -140,14 +155,36 @@ export class StaffApiRoutes
                 const campaignId = ctx.Param(StaffApiRoutes.CampaignIdParam)
                 const fields = JsonFields.Of(body).OnlyKnown([F.Code, F.MaxUses, F.ExpiresAt])
                 await this.ledger.AddCode(campaignId, {
-                    Code: fields.String(F.Code, { Pattern: RegisterClientRequest.CodePattern }),
+                    Code: StaffIdRule.InvitationCode.Read(fields, F.Code),
                     MaxUses: fields.NullableRead(F.MaxUses, (value, path) => StaffApiRoutes.PositiveOrNullValue(value, path)),
                     ExpiresAt: fields.NullableTimestamp(F.ExpiresAt),
                 })
                 return this.CampaignView(campaignId)
             }),
             this.Get(P.Audit, async () => ({ [StaffApiRoutes.F.Entries]: (await this.audit.Recent(StaffApiRoutes.AuditLimit)).map(e => StaffViews.Audit(e)) })),
+            this.Get(P.Settings, async () => ({ [StaffApiRoutes.F.CentralIssuer]: this.centralIssuer })),
         ]
+    }
+
+    /** A customer admin: with a Subject, the central-login subject itself; without one (absent, null or blank), the
+     *  email waits as a pending admin, bound to its subject at that account's first verified sign-in, which only the
+     *  central login's issuer can carry (the ledger internal API verifies central-login tokens only). */
+    private async AddAdmin(clientId: string, body: unknown): Promise<void>
+    {
+        const F = StaffApiRoutes.F
+        const fields = JsonFields.Of(body).OnlyKnown([F.Issuer, F.Subject, F.Email])
+        const subject = fields.NullableString(F.Subject, { Min: 0, Max: StaffApiRoutes.MaxSubject })
+        if (subject !== null && subject.trim().length > 0)
+        {
+            await this.ledger.AddAdmin(clientId, CentralLoginSubject.Parse(body))
+            return
+        }
+        const issuer = fields.String(F.Issuer, { Max: StaffApiRoutes.MaxIssuer, Pattern: StaffApiRoutes.IssuerPattern })
+        if (issuer !== this.centralIssuer)
+        {
+            throw new BadRequestProblem(fields.Path + StaffApiRoutes.PathSeparator + F.Issuer + StaffApiRoutes.PendingIssuerReason + this.centralIssuer)
+        }
+        await this.ledger.AddPendingAdmin(clientId, issuer, fields.String(F.Email, { Max: StaffApiRoutes.MaxEmail, Pattern: StaffApiRoutes.EmailPattern }))
     }
 
     private async CampaignView(campaignId: string): Promise<Record<string, unknown>>

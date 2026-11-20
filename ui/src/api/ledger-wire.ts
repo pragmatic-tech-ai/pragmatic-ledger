@@ -49,6 +49,20 @@ export interface ClientAdmin
     readonly Email: string
 }
 
+// A customer admin named by email, bound to their subject when they first sign in.
+export interface PendingAdmin
+{
+    readonly Issuer: string
+    readonly Email: string
+    readonly AddedAt: string
+}
+
+// What the staff UI needs from the ledger's configuration.
+export interface StaffSettings
+{
+    readonly CentralIssuer: string
+}
+
 export interface ClientPerson
 {
     readonly PersonId: string
@@ -110,6 +124,7 @@ export interface ClientDetail
     readonly CampaignId: string | null
     readonly InvitationCode: string | null
     readonly Admins: readonly ClientAdmin[]
+    readonly PendingAdmins: readonly PendingAdmin[]
     readonly People: readonly ClientPerson[]
     readonly Subscription: Subscription | null
     readonly Entitlement: Entitlement | null
@@ -180,10 +195,11 @@ export interface NewClientRequest
     readonly Name: string
 }
 
+// Without a Subject the admin is pending: bound at their first sign-in with this email.
 export interface NewAdminRequest
 {
     readonly Issuer: string
-    readonly Subject: string
+    readonly Subject?: string
     readonly Email: string
 }
 
@@ -324,10 +340,15 @@ export class WireObject
     public List<T>(name: string, read: (item: WireObject) => T): T[]
     {
         const value = this.value[name]
-        if (value === undefined || value === null)
-        {
-            return []
-        }
+        return value === undefined || value === null ? [] : this.RequiredList(name, read)
+    }
+
+    // The member's objects, each read by `read`; a missing member is an
+    // unexpected reply (a list page must never read a mismatched reply as
+    // "nothing yet").
+    public RequiredList<T>(name: string, read: (item: WireObject) => T): T[]
+    {
+        const value = this.value[name]
         if (!Array.isArray(value))
         {
             throw new LedgerWireError(this.PathOf(name) + WireObject.NotList)
@@ -421,11 +442,14 @@ export class LedgerWire
     private static readonly TargetMember = 'Target'
     private static readonly StatusMember = 'Status'
     private static readonly NoteMember = 'Note'
+    private static readonly PendingAdminsMember = 'PendingAdmins'
+    private static readonly AddedAtMember = 'AddedAt'
+    private static readonly CentralIssuerMember = 'CentralIssuer'
     private static readonly NoDescription = ''
 
     public static ClientRows(payload: unknown): ClientRow[]
     {
-        return WireObject.Of(payload).List(LedgerWire.ClientsMember, o => LedgerWire.ClientRow(o))
+        return WireObject.Of(payload).RequiredList(LedgerWire.ClientsMember, o => LedgerWire.ClientRow(o))
     }
 
     public static ClientDetail(payload: unknown): ClientDetail
@@ -441,6 +465,7 @@ export class LedgerWire
             CampaignId: o.NullableString(LedgerWire.CampaignIdMember),
             InvitationCode: o.NullableString(LedgerWire.InvitationCodeMember),
             Admins: o.List(LedgerWire.AdminsMember, a => LedgerWire.Admin(a)),
+            PendingAdmins: o.List(LedgerWire.PendingAdminsMember, p => LedgerWire.PendingAdmin(p)),
             People: o.List(LedgerWire.PeopleMember, p => LedgerWire.Person(p)),
             Subscription: subscription === null ? null : LedgerWire.Subscription(subscription),
             Entitlement: entitlement === null ? null : LedgerWire.Entitlement(entitlement),
@@ -451,7 +476,7 @@ export class LedgerWire
 
     public static PersonRows(payload: unknown): PersonRow[]
     {
-        return WireObject.Of(payload).List(LedgerWire.PeopleMember, o => ({
+        return WireObject.Of(payload).RequiredList(LedgerWire.PeopleMember, o => ({
             PersonId: o.String(LedgerWire.PersonIdMember),
             ClientId: o.String(LedgerWire.ClientIdMember),
             ClientName: o.String(LedgerWire.ClientNameMember),
@@ -463,7 +488,7 @@ export class LedgerWire
 
     public static Plans(payload: unknown): Plan[]
     {
-        return WireObject.Of(payload).List(LedgerWire.PlansMember, o => LedgerWire.PlanOf(o))
+        return WireObject.Of(payload).RequiredList(LedgerWire.PlansMember, o => LedgerWire.PlanOf(o))
     }
 
     public static Plan(payload: unknown): Plan
@@ -473,7 +498,7 @@ export class LedgerWire
 
     public static EntitlementRows(payload: unknown): EntitlementRow[]
     {
-        return WireObject.Of(payload).List(LedgerWire.EntitlementsMember, o => ({
+        return WireObject.Of(payload).RequiredList(LedgerWire.EntitlementsMember, o => ({
             ClientId: o.String(LedgerWire.ClientIdMember),
             ClientName: o.String(LedgerWire.ClientNameMember),
             PlanId: o.String(LedgerWire.PlanIdMember),
@@ -485,7 +510,7 @@ export class LedgerWire
 
     public static Campaigns(payload: unknown): Campaign[]
     {
-        return WireObject.Of(payload).List(LedgerWire.CampaignsMember, o => LedgerWire.CampaignOf(o))
+        return WireObject.Of(payload).RequiredList(LedgerWire.CampaignsMember, o => LedgerWire.CampaignOf(o))
     }
 
     public static Campaign(payload: unknown): Campaign
@@ -495,7 +520,7 @@ export class LedgerWire
 
     public static AuditEntries(payload: unknown): AuditEntry[]
     {
-        return WireObject.Of(payload).List(LedgerWire.EntriesMember, o => ({
+        return WireObject.Of(payload).RequiredList(LedgerWire.EntriesMember, o => ({
             At: o.String(LedgerWire.AtMember),
             Actor: o.String(LedgerWire.ActorMember),
             Action: o.String(LedgerWire.ActionMember),
@@ -503,6 +528,11 @@ export class LedgerWire
             Status: o.String(LedgerWire.StatusMember),
             Note: o.NullableString(LedgerWire.NoteMember),
         }))
+    }
+
+    public static Settings(payload: unknown): StaffSettings
+    {
+        return { CentralIssuer: WireObject.Of(payload).String(LedgerWire.CentralIssuerMember) }
     }
 
     private static ClientRow(o: WireObject): ClientRow
@@ -524,6 +554,15 @@ export class LedgerWire
             Issuer: o.String(LedgerWire.IssuerMember),
             Subject: o.String(LedgerWire.SubjectMember),
             Email: o.String(LedgerWire.EmailMember),
+        }
+    }
+
+    private static PendingAdmin(o: WireObject): PendingAdmin
+    {
+        return {
+            Issuer: o.String(LedgerWire.IssuerMember),
+            Email: o.String(LedgerWire.EmailMember),
+            AddedAt: o.String(LedgerWire.AddedAtMember),
         }
     }
 

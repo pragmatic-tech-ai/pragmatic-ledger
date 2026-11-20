@@ -2,13 +2,13 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { AppHost, AppHostConfig, ProblemMapper, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
-import { ClientKind, EntitlementReceiver, EntitlementSender, EntitlementsLink, EntitlementState, EntitlementStatement } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
-import type { IEntitlementSink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { ClientKind, EntitlementDeliveryError, EntitlementReceiver, EntitlementSender, EntitlementsLink, EntitlementState, EntitlementStatement } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import type { EntitlementReceipt, IEntitlementSink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { InternalApiCredential } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { RegisterClientRequest } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
-import { EntitlementDispatcher } from '../entitlement-dispatcher.js'
+import { EntitlementDispatcher, type IStatementSender } from '../entitlement-dispatcher.js'
 import { OutboxState } from '../../domain/statement-outbox-entry.js'
-import { LedgerFixtures, LedgerHarness } from '../../tests/support/ledger-harness.js'
+import { LedgerFixtures, LedgerHarness, TestClock } from '../../tests/support/ledger-harness.js'
 
 /** The platform admin console's side, as the contract's receiver over an in-memory sink. */
 class ConsoleSink implements IEntitlementSink
@@ -23,6 +23,20 @@ class ConsoleSink implements IEntitlementSink
     public async Apply(statement: EntitlementStatement): Promise<void>
     {
         this.Held.set(statement.ClientId, statement)
+    }
+}
+
+/** A receiver that refuses after taking `ms` on the clock. */
+class SlowRefusal implements IStatementSender
+{
+    public constructor(private readonly clock: TestClock, private readonly ms: number)
+    {
+    }
+
+    public async Send(): Promise<EntitlementReceipt>
+    {
+        this.clock.Advance(this.ms)
+        throw new EntitlementDeliveryError(404, 'refused')
     }
 }
 
@@ -105,5 +119,44 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
         await first
         await dispatcher.Flush()
         assert.deepEqual(await h.Store.PendingStatements(), [])
+    })
+    it('backs a failing statement off: no retry and no log before its delay, which doubles to a cap; a new version goes at once', async () =>
+    {
+        await host.Close()
+        const clock = new TestClock()
+        const dispatcher = new EntitlementDispatcher(h.Store, new EntitlementSender('http://127.0.0.1:' + port, InternalApiCredential.FromSecret(secret, EntitlementsLink.CredentialLabel), 2000), line => logs.push(line), () => clock.Now())
+        assert.equal((await dispatcher.Flush()).Failed, 1)
+        assert.equal(logs.length, 1)
+        assert.ok(logs[0]?.includes('acme v1 unavailable, next attempt in 30 s'))
+        const early = await dispatcher.Flush()
+        assert.deepEqual([early.Delivered, early.Failed, early.Deferred], [0, 0, 1])
+        assert.equal(logs.length, 1)
+        assert.equal((await h.Store.PendingStatements())[0]?.Attempts, 1)
+
+        clock.Advance(30_000)
+        assert.equal((await dispatcher.Flush()).Failed, 1)
+        assert.ok(logs[1]?.includes('next attempt in 60 s'))
+        clock.Advance(30_000)
+        assert.equal((await dispatcher.Flush()).Deferred, 1)
+        clock.Advance(30_000)
+        assert.equal((await dispatcher.Flush()).Failed, 1)
+
+        await h.Service.Hold('acme', 'review')
+        assert.equal((await dispatcher.Flush()).Failed, 1)
+        assert.ok(logs[logs.length - 1]?.includes('acme v2 unavailable, next attempt in 30 s'))
+        assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 20].map(n => EntitlementDispatcher.RetryDelayMs(n)),
+            [30_000, 60_000, 120_000, 240_000, 480_000, 960_000, 1_800_000, 1_800_000, 1_800_000])
+
+        await host.Listen(port, '127.0.0.1')
+        clock.Advance(30_000)
+        assert.equal((await dispatcher.Flush()).Delivered, 1)
+    })
+    it('the retry delay counts from when the attempt started, so a slow refusal does not push the retry a tick later', async () =>
+    {
+        const clock = new TestClock()
+        const dispatcher = new EntitlementDispatcher(h.Store, new SlowRefusal(clock, 5_000), line => logs.push(line), () => clock.Now())
+        assert.equal((await dispatcher.Flush()).Failed, 1)
+        clock.Advance(25_000)
+        assert.equal((await dispatcher.Flush()).Failed, 1, '30 s after the first attempt started')
     })
 })

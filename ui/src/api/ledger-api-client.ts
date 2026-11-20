@@ -13,6 +13,7 @@ import {
     type NewPersonRequest,
     type PersonRow,
     type Plan,
+    type StaffSettings,
 } from './ledger-wire.js'
 
 // The ledger's staff API client. Extends the shell's session client, so every
@@ -28,9 +29,11 @@ export class LedgerApiClient extends AppSessionClient
     private static readonly EntitlementsRoute = '/api/ledger/entitlements'
     private static readonly CampaignsRoute = '/api/ledger/campaigns'
     private static readonly AuditRoute = '/api/ledger/audit'
+    private static readonly SettingsRoute = '/api/ledger/settings'
     private static readonly Slash = '/'
     private static readonly AdminsSegment = '/admins'
     private static readonly RemoveSegment = '/remove'
+    private static readonly PendingSegment = '/pending'
     private static readonly PeopleSegment = '/people'
     private static readonly GrantSegment = '/grant'
     private static readonly HoldSegment = '/hold'
@@ -66,6 +69,12 @@ export class LedgerApiClient extends AppSessionClient
     {
         return this.PostDetail(LedgerApiClient.ClientRoute(clientId) + LedgerApiClient.AdminsSegment + LedgerApiClient.RemoveSegment,
             { Issuer: issuer, Subject: subject })
+    }
+
+    public async RemovePendingAdmin(clientId: string, issuer: string, email: string): Promise<ClientDetail>
+    {
+        return this.PostDetail(LedgerApiClient.ClientRoute(clientId) + LedgerApiClient.AdminsSegment + LedgerApiClient.PendingSegment + LedgerApiClient.RemoveSegment,
+            { Issuer: issuer, Email: email })
     }
 
     public async AddPerson(clientId: string, request: NewPersonRequest): Promise<ClientDetail>
@@ -134,6 +143,11 @@ export class LedgerApiClient extends AppSessionClient
     public async ListAudit(): Promise<AuditEntry[]>
     {
         return LedgerWire.AuditEntries(await this.Get<unknown>(LedgerApiClient.AuditRoute))
+    }
+
+    public async GetSettings(): Promise<StaffSettings>
+    {
+        return LedgerWire.Settings(await this.Get<unknown>(LedgerApiClient.SettingsRoute))
     }
 
     private async PostDetail(route: string, body: object): Promise<ClientDetail>

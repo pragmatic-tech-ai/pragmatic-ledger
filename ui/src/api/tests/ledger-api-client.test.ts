@@ -151,10 +151,42 @@ describe('LedgerApiClient', () =>
         await assert.rejects(fx.Client.ListAudit(), (e: unknown) => e instanceof LedgerWireError && e.message.includes('reply is not an object'))
     })
 
-    it('reads an absent list as empty', async () =>
+    it('reads an absent nested list (the people of a detail) as empty', async () =>
     {
         const fx = new ApiFixture()
-        fx.Server.Ok('GET', '/api/ledger/people', {})
-        assert.deepEqual(await fx.Client.ListPeople(), [])
+        const detail: Record<string, unknown> = { ...Samples.Detail() }
+        delete detail.People
+        fx.Server.Ok('GET', '/api/ledger/clients/acme', detail)
+        assert.deepEqual((await fx.Client.GetClient('acme')).People, [])
+    })
+
+    it('a list reply without its list member is an unexpected reply, never an empty list', async () =>
+    {
+        const fx = new ApiFixture()
+        const lists: [string, () => Promise<unknown[]>][] = [
+            ['/api/ledger/clients', () => fx.Client.ListClients()],
+            ['/api/ledger/people', () => fx.Client.ListPeople()],
+            ['/api/ledger/plans', () => fx.Client.ListPlans()],
+            ['/api/ledger/entitlements', () => fx.Client.ListEntitlements()],
+            ['/api/ledger/campaigns', () => fx.Client.ListCampaigns()],
+            ['/api/ledger/audit', () => fx.Client.ListAudit()],
+        ]
+        for (const [route, list] of lists)
+        {
+            fx.Server.Ok('GET', route, { Items: [] })
+            await assert.rejects(list(), (err: unknown) => err instanceof LedgerWireError && /is not a list/.test(err.message), route)
+        }
+    })
+
+    it('reads the pending admins of a detail and the staff settings', async () =>
+    {
+        const fx = new ApiFixture()
+        fx.Server.Ok('GET', '/api/ledger/clients/acme', Samples.Detail({ PendingAdmins: [{ Issuer: 'https://idp', Email: 'cy@acme.test', AddedAt: '2026-11-20T10:00:00.000Z' }] }))
+        assert.equal((await fx.Client.GetClient('acme')).PendingAdmins[0]?.Email, 'cy@acme.test')
+        fx.Server.Ok('GET', '/api/ledger/settings', { CentralIssuer: 'https://login.example/realms/central' })
+        assert.equal((await fx.Client.GetSettings()).CentralIssuer, 'https://login.example/realms/central')
+        fx.Server.Ok('POST', '/api/ledger/clients/acme/admins/pending/remove', Samples.Detail())
+        await fx.Client.RemovePendingAdmin('acme', 'https://idp', 'cy@acme.test')
+        assert.deepEqual(fx.Server.LastPost?.Body, { Issuer: 'https://idp', Email: 'cy@acme.test' })
     })
 })

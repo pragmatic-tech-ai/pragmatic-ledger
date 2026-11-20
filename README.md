@@ -1,7 +1,7 @@
 # pragmatic-ledger
 
 The clients ledger (roadmap 4.3): the commercial record of the platform — clients (organisation or person, one model),
-their customer admins (central-login subjects) and people, plans (limits and an optional Paddle price; no amounts),
+their customer admins (central-login subjects, or an email bound to its subject at the person's first sign-in) and people, plans (limits and an optional Paddle price; no amounts),
 entitlements, campaigns and invitation codes, Paddle payment references — Paddle billing (sandbox by default), and the
 entitlement statements it sends to the platform admin console. Staff sign in through the Pragmatic tenant's realm and
 need the application role `staff` (`pragmatic-ledger:staff` in the realm's claims).

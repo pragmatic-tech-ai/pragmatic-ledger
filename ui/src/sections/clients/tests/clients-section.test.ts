@@ -8,6 +8,8 @@ import { ClientsPageViewModel } from '../clients-page-view-model.js'
 
 class ClientsFixture
 {
+    public static readonly CentralIssuer = 'https://login.example/realms/central'
+
     public readonly Server = new FakeLedgerServer()
     public readonly Host = new TestPageHost(this.Server)
 
@@ -23,6 +25,7 @@ class ClientsFixture
         this.Server
             .Ok('GET', '/api/ledger/clients/' + detail.ClientId, detail)
             .Ok('GET', '/api/ledger/plans', Samples.Plans())
+            .Ok('GET', '/api/ledger/settings', { CentralIssuer: ClientsFixture.CentralIssuer })
         const page = new ClientDetailPageViewModel(this.Host, detail.ClientId)
         await page.Refresh()
         return page
@@ -196,15 +199,63 @@ describe('Client detail', () =>
         assert.equal(page.NewAdminEmail, '')
     })
 
-    it('Add administrator refuses missing fields', async () =>
+    it('loads without the issuer prefill when the settings cannot be read, and asks for them once', async () =>
     {
         const fx = new ClientsFixture()
         const page = await fx.Detail(Samples.Detail())
+        assert.equal(fx.Server.Requests.filter(r => r.Path === '/api/ledger/settings').length, 1)
+        await page.Refresh()
+        assert.equal(fx.Server.Requests.filter(r => r.Path === '/api/ledger/settings').length, 1)
+
+        const failing = new ClientsFixture()
+        failing.Server.Fail('GET', '/api/ledger/settings', 500, 'boom')
+        failing.Server.Ok('GET', '/api/ledger/clients/acme', Samples.Detail()).Ok('GET', '/api/ledger/plans', Samples.Plans())
+        const bare = new ClientDetailPageViewModel(failing.Host, 'acme')
+        await bare.Refresh()
+        assert.equal(bare.State, PageState.Populated)
+        assert.equal(bare.NewAdminIssuer, '')
+    })
+
+    it('Add administrator refuses a missing issuer or email', async () =>
+    {
+        const fx = new ClientsFixture()
+        const page = await fx.Detail(Samples.Detail())
+        page.NewAdminIssuer = ''
         page.NewAdminEmail = 'cy@acme.test'
         page.AddAdminCommand.Execute()
         await Tick.Settle()
-        assert.match(page.CommandErrorText, /issuer, subject and email/)
+        assert.equal(page.CommandErrorText, 'Enter the administrator\'s issuer and email (the subject may stay blank).')
+        page.NewAdminIssuer = ClientsFixture.CentralIssuer
+        page.NewAdminEmail = ' '
+        page.AddAdminCommand.Execute()
+        await Tick.Settle()
+        assert.match(page.CommandErrorText, /issuer and email/)
         assert.equal(fx.Server.Posts.length, 0)
+    })
+
+    it('the issuer starts as the central login\'s; an admin added by email alone is pending until they sign in', async () =>
+    {
+        const fx = new ClientsFixture()
+        const page = await fx.Detail(Samples.Detail())
+        assert.equal(page.NewAdminIssuer, ClientsFixture.CentralIssuer)
+        assert.match(page.AdminSubjectHint, /blank/)
+        fx.Server.Ok('POST', '/api/ledger/clients/acme/admins', Samples.Detail({ PendingAdmins: [{ Issuer: ClientsFixture.CentralIssuer, Email: 'cy@acme.test', AddedAt: '2026-11-20T10:00:00.000Z' }] }))
+        page.NewAdminEmail = ' cy@acme.test '
+        page.AddAdminCommand.Execute()
+        await Tick.Settle()
+        assert.deepEqual(fx.Server.LastPost?.Body, { Issuer: ClientsFixture.CentralIssuer, Email: 'cy@acme.test' })
+        assert.equal(page.HasPendingAdmins, true)
+        assert.equal(page.PendingAdmins.Get(0)?.Email, 'cy@acme.test')
+        assert.equal(page.PendingAdmins.Get(0)?.AddedLabel, '2026-11-20 10:00')
+        assert.equal(page.NewAdminIssuer, ClientsFixture.CentralIssuer, 'the issuer is offered again')
+        assert.equal(page.NewAdminEmail, '')
+
+        fx.Server.Ok('POST', '/api/ledger/clients/acme/admins/pending/remove', Samples.Detail())
+        assert.equal(page.PendingAdmins.Get(0)?.RemoveCommand.CanExecute(), true, 'a row built during the add is enabled once it landed')
+        page.PendingAdmins.Get(0)?.RemoveCommand.Execute()
+        await Tick.Settle()
+        assert.deepEqual(fx.Server.LastPost?.Body, { Issuer: ClientsFixture.CentralIssuer, Email: 'cy@acme.test' })
+        assert.equal(page.HasPendingAdmins, false)
     })
 
     it('Remove on an administrator posts its issuer and subject', async () =>

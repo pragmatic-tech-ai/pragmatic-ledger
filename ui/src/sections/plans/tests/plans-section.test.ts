@@ -110,4 +110,16 @@ describe('Plans page', () =>
         assert.match(page.CommandErrorText, /Limits line 1/)
         assert.equal(fx.Server.Posts.length, 0)
     })
+    it('Save refuses a plan id that breaks the rule, saying the rule, and shows the rule as a hint', async () =>
+    {
+        const fx = new PlansFixture()
+        const page = await fx.Page()
+        page.PlanId = 'Gold Plan'
+        page.Name = 'Gold'
+        page.SaveCommand.Execute()
+        await Tick.Settle()
+        assert.equal(page.CommandErrorText, 'Plan id: use lowercase letters, digits and hyphens, starting and ending with a letter or digit (at most 63 characters), e.g. spring-2027.')
+        assert.match(page.PlanIdHint, /lowercase letters, digits and hyphens/)
+        assert.equal(fx.Server.Posts.length, 0)
+    })
 })

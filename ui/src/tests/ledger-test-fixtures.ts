@@ -124,6 +124,7 @@ export class Samples
             CampaignId: null,
             InvitationCode: null,
             Admins: [],
+            PendingAdmins: [],
             People: [],
             Subscription: null,
             Entitlement: null,

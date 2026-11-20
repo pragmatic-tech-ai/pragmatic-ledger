@@ -23,12 +23,13 @@ resources CampaignsResources {
                                 ColumnDefinition [ Width = GridLength.Star ]
                                 ColumnDefinition [ Width = GridLength.Auto ]
                             }
-                            TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $NewCampaignId, Placeholder = "Campaign id", Margin = (0,0,8,0) ]
+                            TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $NewCampaignId, Placeholder = "Campaign id, e.g. spring-2027", Margin = (0,0,8,0) ]
                             TextBox [ Grid.Column = 1, UsesNativeInput = true, Text = $NewCampaignName, Placeholder = "Name", Margin = (0,0,8,0) ]
                             Button [ Grid.Column = 2, Variant = Primary, Command = $CreateCommand ] {
                                 TextBlock [ Text = "Create campaign" ]
                             }
                         }
+                        TextBlock [ Text = $CampaignIdHint, Style = @UiCaption, Foreground = @Fg2, TextWrapping = Wrap, Margin = (0,6,0,0) ]
                     }
                 }
                 TextBlock [ Text = $CommandErrorText, Foreground = @StateDangerInk, TextWrapping = Wrap, Margin = (0,0,0,12),
@@ -73,13 +74,14 @@ resources CampaignsResources {
                         ColumnDefinition [ Width = GridLength.Star ]
                         ColumnDefinition [ Width = GridLength.Auto ]
                     }
-                    TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $NewCode, Placeholder = "Code", Margin = (0,0,8,0) ]
+                    TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $NewCode, Placeholder = "Code, e.g. LAUNCH-2027", Margin = (0,0,8,0) ]
                     TextBox [ Grid.Column = 1, UsesNativeInput = true, Text = $NewMaxUses, Placeholder = "Max uses (blank: no cap)", Margin = (0,0,8,0) ]
                     TextBox [ Grid.Column = 2, UsesNativeInput = true, Text = $NewExpiresAt, Placeholder = "Expires (e.g. 2026-12-31)", Margin = (0,0,8,0) ]
                     Button [ Grid.Column = 3, Variant = Secondary, Command = $AddCodeCommand ] {
                         TextBlock [ Text = "Add code" ]
                     }
                 }
+                TextBlock [ Text = $CodeHint, Style = @UiCaption, Foreground = @Fg2, TextWrapping = Wrap, Margin = (0,6,0,0) ]
             }
         }
     }

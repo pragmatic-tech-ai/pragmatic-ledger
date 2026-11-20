@@ -32,6 +32,7 @@ class ShellFixture
         .Ok('GET', '/api/ledger/plans', { Plans: [] })
         .Ok('GET', '/api/ledger/audit', { Entries: [] })
         .Ok('GET', '/api/ledger/clients/acme', Samples.Detail())
+        .Ok('GET', '/api/ledger/settings', { CentralIssuer: 'https://login.example/realms/central' })
     public readonly Client = new TestPageHost(this.Server).Client
     public readonly Shell = new LedgerShellService(new ServiceProvider())
 }

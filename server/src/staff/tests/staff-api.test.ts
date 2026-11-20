@@ -21,7 +21,7 @@ class StaffFixture
     {
         this.Harness = await (await LedgerHarness.Create()).WithTeamPlan()
         await this.Harness.Service.Seed()
-        const routes = new StaffApiRoutes(this.Harness.Service, this.AuditRepository, 'staff').MountOn(new RouteTable())
+        const routes = new StaffApiRoutes(this.Harness.Service, this.AuditRepository, 'staff', LedgerFixtures.Issuer).MountOn(new RouteTable())
         this.Host = new AppHost(new AppHostConfig(), { Routes: routes, Sessions: new SessionGate(this.Sessions, this.Cookie), Audit: new AuditTrail(this.AuditRepository, { Log: () => undefined }), Problems: new ProblemMapper(() => undefined) })
         await this.Host.Listen(0, '127.0.0.1')
         return this
@@ -146,5 +146,44 @@ describe('staff API', () =>
         assert.equal(entries[0]?.Actor, 'ann@pragmatic-tech.ai')
         assert.equal(entries[0]?.Target, '/api/ledger/clients/pragmatic/people')
         assert.equal(entries[0]?.Status, 200)
+    })
+    it('explains the id rules: a bad campaign id, plan id or invitation code names the member and the rule', async () =>
+    {
+        const campaign = await f.Call(StaffApiPaths.Campaigns, staff, { CampaignId: 'Launch Test', Name: 'Launch' })
+        assert.equal(campaign.Status, 400)
+        assert.equal(campaign.Json.code, 'invalid-request')
+        assert.equal(campaign.Json.error, 'body.CampaignId: use lowercase letters, digits and hyphens, starting and ending with a letter or digit (at most 63 characters), e.g. spring-2027')
+        const plan = await f.Call(StaffApiPaths.Plans, staff, { PlanId: 'Gold_Plan', Name: 'Gold', Description: '', Limits: {}, PaddlePriceId: null, Offered: false })
+        assert.match(String(plan.Json.error), /^body\.PlanId: use lowercase letters, digits and hyphens/)
+        const grant = await f.Call('/api/ledger/clients/pragmatic/grant', staff, { PlanId: 'Internal' })
+        assert.match(String(grant.Json.error), /^body\.PlanId: use lowercase letters/)
+        await f.Call(StaffApiPaths.Campaigns, staff, { CampaignId: 'launch', Name: 'Launch' })
+        const code = await f.Call('/api/ledger/campaigns/launch/codes', staff, { Code: 'NOT OK', MaxUses: null, ExpiresAt: null })
+        assert.equal(code.Json.error, 'body.Code: use letters, digits and hyphens (at most 64 characters), e.g. LAUNCH-2027')
+        assert.equal((await f.Call(StaffApiPaths.Campaigns, staff, { Name: 'Launch' })).Json.error, 'body.CampaignId: is required')
+    })
+
+    it('adds a customer admin by email alone as pending, shows it, and removes it; the central issuer is published', async () =>
+    {
+        const settings = await f.Call(StaffApiPaths.Settings, staff)
+        assert.deepEqual(settings.Json, { CentralIssuer: LedgerFixtures.Issuer })
+        const pending = await f.Call('/api/ledger/clients/pragmatic/admins', staff, { Issuer: LedgerFixtures.Issuer, Email: 'Owner@Pragmatic-Tech.ai' })
+        assert.equal(pending.Status, 200)
+        assert.deepEqual(pending.Json.Admins, [])
+        const rows = pending.Json.PendingAdmins as Record<string, unknown>[]
+        assert.deepEqual(rows.map(r => [r.Issuer, r.Email]), [[LedgerFixtures.Issuer, 'owner@pragmatic-tech.ai']])
+        assert.equal(typeof rows[0]?.AddedAt, 'string')
+        const blankSubject = await f.Call('/api/ledger/clients/pragmatic/admins', staff, { Issuer: LedgerFixtures.Issuer, Subject: '', Email: 'two@pragmatic-tech.ai' })
+        assert.equal((blankSubject.Json.PendingAdmins as unknown[]).length, 2)
+        assert.equal((await f.Call('/api/ledger/clients/pragmatic/admins', staff, { Issuer: LedgerFixtures.Issuer, Email: 'owner@pragmatic-tech.ai' })).Json.code, 'admin-pending')
+        assert.equal((await f.Call('/api/ledger/clients/pragmatic/admins', staff, { Issuer: 'not-a-url', Email: 'x@y.z' })).Status, 400)
+        const foreign = await f.Call('/api/ledger/clients/pragmatic/admins', staff, { Issuer: 'https://other.example/realms/x', Email: 'x@y.z' })
+        assert.equal(foreign.Status, 400)
+        assert.equal(foreign.Json.error, 'body.Issuer: an administrator added by email alone is bound at the central login, so the issuer must be ' + LedgerFixtures.Issuer)
+        assert.equal((await f.Call('/api/ledger/clients/pragmatic/admins', staff, { Issuer: LedgerFixtures.Issuer, Email: 'nope' })).Status, 400)
+        const removed = await f.Call('/api/ledger/clients/pragmatic/admins/pending/remove', staff, { Issuer: LedgerFixtures.Issuer, Email: 'owner@pragmatic-tech.ai' })
+        assert.deepEqual((removed.Json.PendingAdmins as Record<string, unknown>[]).map(r => r.Email), ['two@pragmatic-tech.ai'])
+        const bound = await f.Call('/api/ledger/clients/pragmatic/admins', staff, { Issuer: LedgerFixtures.Issuer, Subject: 'u5', Email: 'five@pragmatic-tech.ai' })
+        assert.deepEqual(bound.Json.Admins, [{ Issuer: LedgerFixtures.Issuer, Subject: 'u5', Email: 'five@pragmatic-tech.ai' }])
     })
 })

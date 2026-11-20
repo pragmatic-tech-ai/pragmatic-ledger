@@ -1,4 +1,4 @@
-import type { ClientRecord, CustomerAdminRecord, PersonRecord } from '../domain/client-records.js'
+import type { ClientRecord, CustomerAdminRecord, PendingAdminRecord, PersonRecord } from '../domain/client-records.js'
 import type { SubscriptionRecord } from '../domain/subscription-record.js'
 import type { EntitlementRecord, GrantRecord, HoldRecord } from '../domain/entitlement-record.js'
 import type { StatementOutboxEntry } from '../domain/statement-outbox-entry.js'
@@ -10,6 +10,7 @@ export class ClientDetail
     public constructor(
         public readonly Client: ClientRecord,
         public readonly Admins: readonly CustomerAdminRecord[],
+        public readonly PendingAdmins: readonly PendingAdminRecord[],
         public readonly People: readonly PersonRecord[],
         public readonly Subscription: SubscriptionRecord | null,
         public readonly Entitlement: EntitlementRecord | null,

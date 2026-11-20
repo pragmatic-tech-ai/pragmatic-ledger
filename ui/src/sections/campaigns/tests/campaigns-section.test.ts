@@ -128,4 +128,47 @@ describe('Campaigns page', () =>
         assert.match(page.CommandErrorText, /Expires at/)
         assert.equal(fx.Server.Posts.length, 0)
     })
+    it('a campaign row built while the page was busy (the reload after Create) enables Add code once the page is idle', async () =>
+    {
+        const fx = new CampaignsFixture()
+        const page = await fx.Page([])
+        fx.Server.Ok('POST', '/api/ledger/campaigns', { CampaignId: 'spring', Name: 'Spring', CreatedAt: '2026-11-20T00:00:00Z', Codes: [] })
+        fx.Server.Ok('GET', '/api/ledger/campaigns', { Campaigns: [{ CampaignId: 'spring', Name: 'Spring', CreatedAt: '2026-11-20T00:00:00Z', Codes: [] }] })
+        let raised = 0
+        page.Campaigns.Subscribe(() =>
+        {
+            const row = page.Campaigns.Get(0)
+            if (row !== undefined)
+            {
+                assert.equal(row.AddCodeCommand.CanExecute(), false, 'built while Create runs')
+                row.AddCodeCommand.AddCanExecuteChangedListener(() => { raised++ })
+            }
+        })
+        page.NewCampaignId = 'spring'
+        page.NewCampaignName = 'Spring'
+        page.CreateCommand.Execute()
+        await Tick.Settle()
+        assert.equal(page.IsBusy, false)
+        assert.equal(page.Campaigns.Get(0)?.AddCodeCommand.CanExecute(), true)
+        assert.ok(raised > 0, 'the button bound to Add code hears that it may run now')
+    })
+
+    it('Create and Add code refuse ids that break the rule, saying the rule, without calling the server', async () =>
+    {
+        const fx = new CampaignsFixture()
+        const page = await fx.Page()
+        page.NewCampaignId = 'Launch Test'
+        page.NewCampaignName = 'Launch'
+        page.CreateCommand.Execute()
+        await Tick.Settle()
+        assert.equal(page.CommandErrorText, 'Campaign id: use lowercase letters, digits and hyphens, starting and ending with a letter or digit (at most 63 characters), e.g. spring-2027.')
+        const launch = page.Campaigns.Get(0)!
+        launch.NewCode = 'NOT OK'
+        launch.AddCodeCommand.Execute()
+        await Tick.Settle()
+        assert.equal(page.CommandErrorText, 'Code: use letters, digits and hyphens (at most 64 characters), e.g. LAUNCH-2027.')
+        assert.equal(fx.Server.Posts.length, 0)
+        assert.match(page.CampaignIdHint, /lowercase letters, digits and hyphens/)
+        assert.match(launch.CodeHint, /letters, digits and hyphens/)
+    })
 })

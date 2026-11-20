@@ -224,3 +224,67 @@ describe('LedgerService: staff', () =>
         assert.equal(h.Notifier.Count, before)
     })
 })
+
+describe('LedgerService: pending customer admins (by email, bound at first verified sign-in)', () =>
+{
+    it('records an admin by email as pending; it names nobody in a statement until bound', async () =>
+    {
+        const h = await LedgerHarness.Create()
+        await h.Service.Seed()
+        await h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'Owner@Pragmatic-Tech.ai')
+        const detail = await h.Service.Detail('pragmatic')
+        assert.deepEqual(detail.PendingAdmins.map(p => [p.Issuer, p.Email]), [[LedgerFixtures.Issuer, 'owner@pragmatic-tech.ai']])
+        assert.deepEqual(detail.Admins, [])
+        assert.deepEqual(detail.Statements, [])
+        await Expect.StaffCode(h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'owner@pragmatic-tech.ai'), StaffErrorCode.AdminPending)
+        await Expect.StaffCode(h.Service.AddPendingAdmin('nobody', LedgerFixtures.Issuer, 'x@y.z'), StaffErrorCode.UnknownClient)
+    })
+
+    it('binds the pending admin when a subject with that email (any case) and issuer signs in; the statement follows', async () =>
+    {
+        const h = await LedgerHarness.Create()
+        await h.Service.Seed()
+        await h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'owner@pragmatic-tech.ai')
+        assert.equal(await h.Service.BindPendingAdmin(CentralLoginSubject.Of('https://elsewhere.example/realms/x', 'u9', 'owner@pragmatic-tech.ai')), null)
+        assert.equal(await h.Service.BindPendingAdmin(LedgerFixtures.Customer('u9', 'someone@pragmatic-tech.ai')), null)
+        assert.equal(await h.Service.BindPendingAdmin(LedgerFixtures.Customer('u9', 'OWNER@pragmatic-tech.ai')), 'pragmatic')
+        const detail = await h.Service.Detail('pragmatic')
+        assert.deepEqual(detail.PendingAdmins, [])
+        assert.deepEqual(detail.Admins.map(a => a.Subject.Subject), ['u9'])
+        assert.equal(detail.Statements.length, 1)
+        assert.equal(h.Notifier.Count, 1)
+        assert.equal((await h.Service.ClientOf(LedgerFixtures.Customer('u9', 'owner@pragmatic-tech.ai')))?.ClientId, 'pragmatic')
+        assert.equal(await h.Service.BindPendingAdmin(LedgerFixtures.Customer('u9', 'owner@pragmatic-tech.ai')), null)
+    })
+
+    it('a subject that already administers a client stays pending elsewhere; a pending admin can be removed', async () =>
+    {
+        const h = await LedgerHarness.Create()
+        await h.Service.Seed()
+        const acme = await h.Service.CreateClient(ClientKind.Organisation, 'Acme')
+        await h.Service.AddAdmin(acme.ClientId, LedgerFixtures.Customer('u1', 'ann@acme.com'))
+        await h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'ann@acme.com')
+        assert.equal(await h.Service.BindPendingAdmin(LedgerFixtures.Customer('u1', 'ann@acme.com')), null)
+        assert.equal((await h.Service.Detail('pragmatic')).PendingAdmins.length, 1)
+        await h.Service.RemovePendingAdmin('pragmatic', LedgerFixtures.Issuer, 'ANN@acme.com')
+        assert.deepEqual((await h.Service.Detail('pragmatic')).PendingAdmins, [])
+        await Expect.StaffCode(h.Service.RemovePendingAdmin('pragmatic', LedgerFixtures.Issuer, 'ann@acme.com'), StaffErrorCode.UnknownPendingAdmin)
+    })
+    it('an email that already administers the client is refused as pending; adding the subject or signing in clears a pending entry', async () =>
+    {
+        const h = await LedgerHarness.Create()
+        await h.Service.Seed()
+        await h.Service.AddAdmin('pragmatic', LedgerFixtures.Customer('u1', 'ann@pragmatic-tech.ai'))
+        await Expect.StaffCode(h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'ANN@pragmatic-tech.ai'), StaffErrorCode.AdminTaken)
+
+        await h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'bo@pragmatic-tech.ai')
+        await h.Service.AddAdmin('pragmatic', LedgerFixtures.Customer('u2', 'Bo@pragmatic-tech.ai'))
+        assert.deepEqual((await h.Service.Detail('pragmatic')).PendingAdmins, [])
+
+        const acme = await h.Service.CreateClient(ClientKind.Organisation, 'Acme')
+        await h.Service.AddPendingAdmin(acme.ClientId, LedgerFixtures.Issuer, 'cy@acme.com')
+        await h.Service.AddAdmin(acme.ClientId, LedgerFixtures.Customer('u3', 'cy-old@acme.com'))
+        assert.equal(await h.Service.BindPendingAdmin(LedgerFixtures.Customer('u3', 'cy@acme.com')), null)
+        assert.deepEqual((await h.Service.Detail(acme.ClientId)).PendingAdmins, [], 'already its admin: the pending entry is cleared')
+    })
+})

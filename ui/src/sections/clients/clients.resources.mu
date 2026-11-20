@@ -10,6 +10,7 @@ import ClientsPageViewModel from "./clients-page-view-model.js"
 import ClientRowViewModel from "./clients-page-view-model.js"
 import ClientDetailPageViewModel from "./client-detail-page-view-model.js"
 import AdminRowViewModel from "./client-detail-page-view-model.js"
+import PendingAdminRowViewModel from "./client-detail-page-view-model.js"
 import PersonRowViewModel from "./client-detail-page-view-model.js"
 import PaymentReferenceRowViewModel from "./client-detail-page-view-model.js"
 import StatementRowViewModel from "./client-detail-page-view-model.js"
@@ -160,6 +161,21 @@ resources ClientsResources {
                                 }
                                 ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $Admins, ItemTemplate = @AdminRowTemplate ]
                             }
+                            StackPanel [ Orientation = Vertical, Margin = (0,8,0,0), Visibility = $HasPendingAdmins << ToVisibility ] {
+                                TextBlock [ Text = "Waiting for their first sign-in", Style = @UiLabel, Foreground = @Fg1, Margin = (0,0,0,4) ]
+                                Grid [ Style = @LedgerColumns ] {
+                                    ColumnDefinitions {
+                                        ColumnDefinition [ Width = GridLength.Star ]
+                                        ColumnDefinition [ Width = GridLength.Star ]
+                                        ColumnDefinition [ Width = GridLength.Star ]
+                                        ColumnDefinition [ Width = GridLength.Star ]
+                                    }
+                                    TextBlock [ Grid.Column = 0, Text = "Email", Style = @LedgerHeader ]
+                                    TextBlock [ Grid.Column = 1, Text = "Issuer", Style = @LedgerHeader ]
+                                    TextBlock [ Grid.Column = 2, Text = "Added", Style = @LedgerHeader ]
+                                }
+                                ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $PendingAdmins, ItemTemplate = @PendingAdminRowTemplate ]
+                            }
                             Grid [ Margin = (0,8,0,0) ] {
                                 ColumnDefinitions {
                                     ColumnDefinition [ Width = GridLength.Star ]
@@ -168,12 +184,13 @@ resources ClientsResources {
                                     ColumnDefinition [ Width = GridLength.Auto ]
                                 }
                                 TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $NewAdminIssuer, Placeholder = "Issuer", Margin = (0,0,8,0) ]
-                                TextBox [ Grid.Column = 1, UsesNativeInput = true, Text = $NewAdminSubject, Placeholder = "Subject", Margin = (0,0,8,0) ]
+                                TextBox [ Grid.Column = 1, UsesNativeInput = true, Text = $NewAdminSubject, Placeholder = "Subject (blank: bind at first sign-in)", Margin = (0,0,8,0) ]
                                 TextBox [ Grid.Column = 2, UsesNativeInput = true, InputPurpose = Email, Text = $NewAdminEmail, Placeholder = "Email", Margin = (0,0,8,0) ]
                                 Button [ Grid.Column = 3, Variant = Secondary, Command = $AddAdminCommand ] {
                                     TextBlock [ Text = "Add administrator" ]
                                 }
                             }
+                            TextBlock [ Text = $AdminSubjectHint, Style = @UiCaption, Foreground = @Fg2, TextWrapping = Wrap, Margin = (0,6,0,0) ]
                         }
                     }
 
@@ -398,8 +415,25 @@ resources ClientsResources {
                 ColumnDefinition [ Width = GridLength.Star ]
             }
             TextBlock [ Grid.Column = 0, Text = $Email, Foreground = @Fg0, VerticalAlignment = Center ]
-            TextBlock [ Grid.Column = 1, Text = $Issuer, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 1, Text = $Issuer, Foreground = @Fg1, VerticalAlignment = Center, TextWrapping = NoWrap, TextTrimming = CharacterEllipsis, Margin = (0,0,8,0) ]
             TextBlock [ Grid.Column = 2, Text = $Subject, Style = @Code, Foreground = @Fg1, VerticalAlignment = Center ]
+            Button [ Grid.Column = 3, Variant = Text, Command = $RemoveCommand, HorizontalAlignment = Right ] {
+                TextBlock [ Text = "Remove" ]
+            }
+        }
+    }
+
+    DataTemplate x:key="PendingAdminRowTemplate" [ DataType = PendingAdminRowViewModel ] {
+        Grid [ Style = @LedgerColumns ] {
+            ColumnDefinitions {
+                ColumnDefinition [ Width = GridLength.Star ]
+                ColumnDefinition [ Width = GridLength.Star ]
+                ColumnDefinition [ Width = GridLength.Star ]
+                ColumnDefinition [ Width = GridLength.Star ]
+            }
+            TextBlock [ Grid.Column = 0, Text = $Email, Foreground = @Fg0, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 1, Text = $Issuer, Foreground = @Fg1, VerticalAlignment = Center, TextWrapping = NoWrap, TextTrimming = CharacterEllipsis, Margin = (0,0,8,0) ]
+            TextBlock [ Grid.Column = 2, Text = $AddedLabel, Foreground = @Fg2, VerticalAlignment = Center ]
             Button [ Grid.Column = 3, Variant = Text, Command = $RemoveCommand, HorizontalAlignment = Right ] {
                 TextBlock [ Text = "Remove" ]
             }

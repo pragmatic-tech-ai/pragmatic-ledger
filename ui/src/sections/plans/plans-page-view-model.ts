@@ -1,6 +1,7 @@
 import { Observable, ObservableCollection, RelayCommand } from '@pragmatic-tech-ai/mural/runtime'
 import type { Plan } from '../../api/ledger-wire.js'
 import { LedgerFormat } from '../../shell/ledger-format.js'
+import { LedgerIdRule } from '../../shell/ledger-id-rule.js'
 import type { ILedgerPageHost } from '../../shell/page-host.js'
 import { PageViewModel } from '../../shell/page-view-model.js'
 import { PlanLimitsText } from './plan-limits-text.js'
@@ -61,6 +62,7 @@ export class PlanRowViewModel extends Observable
 export class PlansPageViewModel extends PageViewModel
 {
     private static readonly PlanIdProperty = 'PlanId'
+    private static readonly PlanIdLabel = 'Plan id'
     private static readonly NameProperty = 'Name'
     private static readonly DescriptionProperty = 'Description'
     private static readonly LimitsProperty = 'Limits'
@@ -101,6 +103,12 @@ export class PlansPageViewModel extends PageViewModel
     public set PlanId(next: string)
     {
         this.SetField(PlansPageViewModel.PlanIdProperty, this.planId, next, v => { this.planId = v })
+    }
+
+    // The rule a plan id follows, shown under the field.
+    public get PlanIdHint(): string
+    {
+        return LedgerIdRule.Id.Hint
     }
 
     public get Name(): string
@@ -202,12 +210,12 @@ export class PlansPageViewModel extends PageViewModel
     private async Save(): Promise<void>
     {
         this.SetSavedNotice(PlansPageViewModel.NoText)
-        const planId = this.planId.trim()
         const name = this.name.trim()
-        if (planId.length === 0 || name.length === 0)
+        if (this.planId.trim().length === 0 || name.length === 0)
         {
             throw new Error(PlansPageViewModel.IdAndNameRequired)
         }
+        const planId = LedgerIdRule.Id.Check(PlansPageViewModel.PlanIdLabel, this.planId)
         const price = this.paddlePriceId.trim()
         const saved = await this.Host.Client.SavePlan({
             PlanId: planId,

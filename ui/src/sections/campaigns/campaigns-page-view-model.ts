@@ -1,6 +1,8 @@
-import { Observable, ObservableCollection, RelayCommand } from '@pragmatic-tech-ai/mural/runtime'
+import { Observable, ObservableCollection, type ICommand, type RelayCommand } from '@pragmatic-tech-ai/mural/runtime'
 import type { Campaign, InvitationCode, NewInvitationCodeRequest } from '../../api/ledger-wire.js'
+import { BoundCommand } from '../../shell/bound-command.js'
 import { LedgerFormat } from '../../shell/ledger-format.js'
+import { LedgerIdRule } from '../../shell/ledger-id-rule.js'
 import type { ILedgerPageHost } from '../../shell/page-host.js'
 import { PageViewModel } from '../../shell/page-view-model.js'
 
@@ -46,17 +48,17 @@ export class CampaignViewModel extends Observable
     private static readonly NoText = ''
 
     private readonly codes = new ObservableCollection<InvitationCodeRowViewModel>()
-    private readonly addCodeCommand: RelayCommand
+    private readonly addCodeCommand: BoundCommand
     private campaign: Campaign
     private newCode = CampaignViewModel.NoText
     private newMaxUses = CampaignViewModel.NoText
     private newExpiresAt = CampaignViewModel.NoText
 
-    public constructor(campaign: Campaign, addCode: RelayCommand)
+    public constructor(campaign: Campaign, addCode: ICommand)
     {
         super()
         this.campaign = campaign
-        this.addCodeCommand = new RelayCommand(() => addCode.Execute(this), () => addCode.CanExecute(this))
+        this.addCodeCommand = new BoundCommand(addCode, this)
         this.FillCodes()
     }
 
@@ -127,9 +129,15 @@ export class CampaignViewModel extends Observable
         this.Set(CampaignViewModel.NewExpiresAtProperty, this.newExpiresAt, next, v => { this.newExpiresAt = v })
     }
 
-    public get AddCodeCommand(): RelayCommand
+    public get AddCodeCommand(): ICommand
     {
         return this.addCodeCommand
+    }
+
+    // The rule a code follows, shown under the add-code form.
+    public get CodeHint(): string
+    {
+        return LedgerIdRule.InvitationCode.Hint
     }
 
     // Shows the updated campaign and clears the add-code form.
@@ -175,6 +183,8 @@ export class CampaignsPageViewModel extends PageViewModel
     private static readonly NewCampaignNameProperty = 'NewCampaignName'
     private static readonly CampaignFieldsRequired = 'Enter the campaign id and name.'
     private static readonly CodeRequired = 'Enter the invitation code.'
+    private static readonly CampaignIdLabel = 'Campaign id'
+    private static readonly CodeLabel = 'Code'
     private static readonly BadMaxUses = 'Max uses must be a whole number of at least 1, or blank for no cap.'
     private static readonly BadExpiry = 'Expires at must be a date (e.g. 2026-12-31) or an ISO timestamp, or blank.'
     private static readonly WholeNumber = /^\d+$/
@@ -222,6 +232,12 @@ export class CampaignsPageViewModel extends PageViewModel
         return this.createCommand
     }
 
+    // The rule a campaign id follows, shown under the new-campaign form.
+    public get CampaignIdHint(): string
+    {
+        return LedgerIdRule.Id.Hint
+    }
+
     // The add-code command each campaign's form runs (its parameter is the CampaignViewModel).
     public get AddCodeCommand(): RelayCommand
     {
@@ -246,12 +262,12 @@ export class CampaignsPageViewModel extends PageViewModel
 
     private async Create(): Promise<void>
     {
-        const id = this.newCampaignId.trim()
         const name = this.newCampaignName.trim()
-        if (id.length === 0 || name.length === 0)
+        if (this.newCampaignId.trim().length === 0 || name.length === 0)
         {
             throw new Error(CampaignsPageViewModel.CampaignFieldsRequired)
         }
+        const id = LedgerIdRule.Id.Check(CampaignsPageViewModel.CampaignIdLabel, this.newCampaignId)
         await this.Host.Client.CreateCampaign({ CampaignId: id, Name: name })
         this.NewCampaignId = CampaignsPageViewModel.NoText
         this.NewCampaignName = CampaignsPageViewModel.NoText
@@ -270,11 +286,11 @@ export class CampaignsPageViewModel extends PageViewModel
 
     private static CodeRequest(campaign: CampaignViewModel): NewInvitationCodeRequest
     {
-        const code = campaign.NewCode.trim()
-        if (code.length === 0)
+        if (campaign.NewCode.trim().length === 0)
         {
             throw new Error(CampaignsPageViewModel.CodeRequired)
         }
+        const code = LedgerIdRule.InvitationCode.Check(CampaignsPageViewModel.CodeLabel, campaign.NewCode)
         return { Code: code, MaxUses: CampaignsPageViewModel.MaxUses(campaign.NewMaxUses), ExpiresAt: CampaignsPageViewModel.Expiry(campaign.NewExpiresAt) }
     }
 

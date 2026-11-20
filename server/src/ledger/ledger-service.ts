@@ -3,7 +3,7 @@ import { CentralLoginSubject, ClientKind, EntitlementLimits, EntitlementStatemen
 import { ClientView, LedgerApiError, LedgerErrorCode, SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import type { RegisterClientRequest } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import type { SqlLedgerStore } from '../store/sql-ledger-store.js'
-import { ClientRecord, CustomerAdminRecord, PersonRecord } from '../domain/client-records.js'
+import { ClientRecord, CustomerAdminRecord, PendingAdminRecord, PersonRecord } from '../domain/client-records.js'
 import { ClientIdAllocator } from '../domain/client-id-allocator.js'
 import { PlanRecord } from '../domain/plan-record.js'
 import { SubscriptionRecord } from '../domain/subscription-record.js'
@@ -222,6 +222,7 @@ export class LedgerService
         return new ClientDetail(
             client,
             await store.AdminsOf(clientId),
+            await store.PendingAdminsOf(clientId),
             await store.PeopleOf(clientId),
             await store.Subscription(clientId),
             await store.Entitlement(clientId),
@@ -251,6 +252,7 @@ export class LedgerService
                 throw new StaffProblem(StaffErrorCode.AdminTaken)
             }
             await store.InsertAdmin(new CustomerAdminRecord(clientId, subject, this.now()))
+            await store.DeletePendingAdmin(clientId, subject.Issuer, PendingAdminRecord.NormalEmail(subject.Email))
         }, clientId)
     }
 
@@ -264,6 +266,81 @@ export class LedgerService
                 throw new StaffProblem(StaffErrorCode.UnknownAdmin)
             }
         }, clientId)
+    }
+
+    /** Names `email` (at `issuer`) a customer admin of the client before the ledger knows their subject: pending until
+     *  that account first calls the ledger with the email verified (BindPendingAdmin). One client per pending email. */
+    public AddPendingAdmin(clientId: string, issuer: string, email: string): Promise<void>
+    {
+        return this.Change(async store =>
+        {
+            await this.RequireClient(store, clientId)
+            const normal = PendingAdminRecord.NormalEmail(email)
+            if ((await store.AdminsOf(clientId)).some(admin => admin.Subject.Issuer === issuer && PendingAdminRecord.NormalEmail(admin.Subject.Email) === normal))
+            {
+                throw new StaffProblem(StaffErrorCode.AdminTaken)
+            }
+            if (await store.PendingAdmin(issuer, normal) !== null)
+            {
+                throw new StaffProblem(StaffErrorCode.AdminPending)
+            }
+            await store.InsertPendingAdmin(new PendingAdminRecord(clientId, issuer, normal, this.now()))
+        })
+    }
+
+    public RemovePendingAdmin(clientId: string, issuer: string, email: string): Promise<void>
+    {
+        return this.Change(async store =>
+        {
+            await this.RequireClient(store, clientId)
+            if (!(await store.DeletePendingAdmin(clientId, issuer, PendingAdminRecord.NormalEmail(email))))
+            {
+                throw new StaffProblem(StaffErrorCode.UnknownPendingAdmin)
+            }
+        })
+    }
+
+    /**
+     * Binds the pending admin named by `subject`'s issuer and email (the caller verified that the account owns the
+     * email): it becomes a customer admin of its client, which restates the client (its first statement may follow).
+     * An account that already administers that client just clears the pending entry; one that administers another
+     * client stays pending there (one client per admin). Answers the client bound, or null. The common cases (nobody
+     * pending under this email, or an account that already administers a client) are reads outside the change queue.
+     */
+    public async BindPendingAdmin(subject: CentralLoginSubject): Promise<string | null>
+    {
+        const email = PendingAdminRecord.NormalEmail(subject.Email)
+        const waiting = await this.store.PendingAdmin(subject.Issuer, email)
+        if (waiting === null)
+        {
+            return null
+        }
+        const administered = await this.store.ClientOfAdmin(subject)
+        if (administered !== null && administered !== waiting.ClientId)
+        {
+            return null
+        }
+        return this.Change(async store =>
+        {
+            const pending = await store.PendingAdmin(subject.Issuer, email)
+            if (pending === null)
+            {
+                return null
+            }
+            const current = await store.ClientOfAdmin(subject)
+            if (current === pending.ClientId)
+            {
+                await store.DeletePendingAdmin(pending.ClientId, pending.Issuer, pending.Email)
+                return null
+            }
+            if (current !== null)
+            {
+                return null
+            }
+            await store.DeletePendingAdmin(pending.ClientId, pending.Issuer, pending.Email)
+            await store.InsertAdmin(new CustomerAdminRecord(pending.ClientId, subject, this.now()))
+            return pending.ClientId
+        })
     }
 
     public AddPerson(clientId: string, name: string, email: string, role: string): Promise<void>

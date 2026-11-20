@@ -4,7 +4,7 @@ import { CentralLoginSubject, ClientKinds, EntitlementLimits, EntitlementState }
 import type { ClientKind } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { LedgerMigrations } from './ledger-migrations.js'
-import { ClientRecord, CustomerAdminRecord, PersonRecord } from '../domain/client-records.js'
+import { ClientRecord, CustomerAdminRecord, PendingAdminRecord, PersonRecord } from '../domain/client-records.js'
 import { PlanRecord } from '../domain/plan-record.js'
 import { SubscriptionRecord } from '../domain/subscription-record.js'
 import { EntitlementRecord, GrantRecord, HoldRecord } from '../domain/entitlement-record.js'
@@ -37,6 +37,10 @@ export class SqlLedgerStore
         AdminsOf: 'SELECT * FROM ledger_client_admins WHERE client_id = $1 ORDER BY added_at, issuer, subject',
         ClientOfAdmin: 'SELECT client_id FROM ledger_client_admins WHERE issuer = $1 AND subject = $2',
         DeleteAdmin: 'DELETE FROM ledger_client_admins WHERE client_id = $1 AND issuer = $2 AND subject = $3',
+        InsertPendingAdmin: 'INSERT INTO ledger_pending_admins (issuer, email, client_id, added_at) VALUES ($1, $2, $3, $4)',
+        PendingAdminsOf: 'SELECT * FROM ledger_pending_admins WHERE client_id = $1 ORDER BY added_at, issuer, email',
+        PendingAdmin: 'SELECT * FROM ledger_pending_admins WHERE issuer = $1 AND email = $2',
+        DeletePendingAdmin: 'DELETE FROM ledger_pending_admins WHERE client_id = $1 AND issuer = $2 AND email = $3',
         InsertPerson: 'INSERT INTO ledger_people (person_id, client_id, name, email, role, added_at) VALUES ($1, $2, $3, $4, $5, $6)',
         PeopleOf: 'SELECT * FROM ledger_people WHERE client_id = $1 ORDER BY name, person_id',
         People: 'SELECT * FROM ledger_people ORDER BY name, person_id',
@@ -152,6 +156,27 @@ export class SqlLedgerStore
     public async DeleteAdmin(clientId: string, issuer: string, subject: string): Promise<boolean>
     {
         return (await this.session.Execute(SqlLedgerStore.Sql.DeleteAdmin, [clientId, issuer, subject])) > 0
+    }
+
+    public async InsertPendingAdmin(pending: PendingAdminRecord): Promise<void>
+    {
+        await this.session.Execute(SqlLedgerStore.Sql.InsertPendingAdmin, [pending.Issuer, pending.Email, pending.ClientId, pending.AddedAt])
+    }
+
+    public async PendingAdminsOf(clientId: string): Promise<readonly PendingAdminRecord[]>
+    {
+        return this.Many(SqlLedgerStore.Sql.PendingAdminsOf, [clientId], row => SqlLedgerStore.PendingAdminOf(row))
+    }
+
+    /** The pending admin of `issuer` with `email` (already normal), or null. */
+    public async PendingAdmin(issuer: string, email: string): Promise<PendingAdminRecord | null>
+    {
+        return this.One(SqlLedgerStore.Sql.PendingAdmin, [issuer, email], row => SqlLedgerStore.PendingAdminOf(row))
+    }
+
+    public async DeletePendingAdmin(clientId: string, issuer: string, email: string): Promise<boolean>
+    {
+        return (await this.session.Execute(SqlLedgerStore.Sql.DeletePendingAdmin, [clientId, issuer, email])) > 0
     }
 
     public async InsertPerson(person: PersonRecord): Promise<void>
@@ -457,6 +482,12 @@ export class SqlLedgerStore
             SqlLedgerStore.NullableTime(row, C.DeliveredAt),
             SqlLedgerStore.Int(row, C.Attempts),
             SqlLedgerStore.NullableText(row, C.LastError))
+    }
+
+    private static PendingAdminOf(row: SqlRow): PendingAdminRecord
+    {
+        const C = SqlLedgerStore.Column
+        return new PendingAdminRecord(SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Text(row, C.Issuer), SqlLedgerStore.Text(row, C.Email), SqlLedgerStore.Time(row, C.AddedAt))
     }
 
     private static CampaignOf(row: SqlRow): CampaignRecord

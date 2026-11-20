@@ -2,12 +2,13 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { AppHost, AppHostConfig, ProblemMapper, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
-import { CentralLoginSubjectVerifier, ClientKind, CustomerCallAuthenticator } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { ClientKind, CustomerCallAuthenticator } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { RealmTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import { CancelSubscriptionRequest, CancelWhen, LedgerApiClient, LedgerApiError, LedgerApiLink, LedgerApiRoutes, LedgerErrorCode, RegisterClientRequest, StartCheckoutRequest, SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { FakeOidcHttpClient, FakeOidcIdp } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc/testing'
 import { EntitlementLimits } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { LedgerApiService } from '../ledger-api-service.js'
+import { PendingAdminBindingVerifier } from '../pending-admin-binding-verifier.js'
 import { LedgerFixtures, LedgerHarness } from '../../tests/support/ledger-harness.js'
 
 class ApiFixture
@@ -24,7 +25,7 @@ class ApiFixture
         this.Harness = await (await LedgerHarness.Create()).WithTeamPlan()
         await this.Harness.Service.UpsertPlan({ PlanId: 'internal', Name: 'Internal', Description: '', Limits: EntitlementLimits.Of({ tenants: 1000 }), PaddlePriceId: null, Offered: true })
         this.Idp = await FakeOidcIdp.Create('https://login.pragmatic-tech.ai/realms/central')
-        const verifier = new CentralLoginSubjectVerifier(new RealmTokenVerifier({ Issuer: this.Idp.Issuer, Audience: ApiFixture.Audience, RequireEmail: true, Http: new FakeOidcHttpClient(this.Idp) }))
+        const verifier = PendingAdminBindingVerifier.CustomerVerifier(new RealmTokenVerifier({ Issuer: this.Idp.Issuer, Audience: ApiFixture.Audience, RequireEmail: true, Http: new FakeOidcHttpClient(this.Idp) }), this.Harness.Service)
         const secret = randomBytes(32)
         const routes = new LedgerApiRoutes(new LedgerApiService(this.Harness.Service, this.Harness.Billing), new CustomerCallAuthenticator(LedgerApiLink.CredentialFromSecret(secret), verifier)).MountOn(new RouteTable())
         this.Host = new AppHost(new AppHostConfig(), { Routes: routes, Problems: new ProblemMapper(() => undefined) })
@@ -120,5 +121,13 @@ describe('ledger internal API (cabinet -> ledger) end to end', () =>
         f.Harness.Billing.Fail = true
         await assert.rejects(f.Client.StartCheckout(token, new StartCheckoutRequest('team')), (err: unknown) => err instanceof LedgerApiError && err.Status === 503)
         assert.equal((await f.Client.MyClient(token))?.Subscription, null)
+    })
+    it('a pending admin is bound by their first call with the email verified, not before', async () =>
+    {
+        const ops = await f.Harness.Service.CreateClient(ClientKind.Organisation, 'Acme Ops')
+        await f.Harness.Service.AddPendingAdmin(ops.ClientId, f.Idp.Issuer, 'u7@acme.com')
+        assert.equal(await f.Client.MyClient(await f.Token('u7', { email_verified: false })), null)
+        assert.equal((await f.Client.MyClient(await f.Token('u7', { email_verified: true })))?.ClientId, ops.ClientId)
+        assert.deepEqual((await f.Harness.Service.Detail(ops.ClientId)).PendingAdmins, [])
     })
 })
