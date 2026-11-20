@@ -23,6 +23,7 @@
   },
   "scripts": {
     "build": "npm run build -w packages/pragmatic-commerce-paddle && npm run build -w server && npm run build -w ui",
+    "pretest": "npm run build",
     "test": "npm test -w packages/pragmatic-commerce-paddle && npm test -w server && npm test -w ui && npm run test:repo",
     "test:repo": "tsx --test \"tests/*.test.ts\"",
     "typecheck": "npm run typecheck --workspaces",

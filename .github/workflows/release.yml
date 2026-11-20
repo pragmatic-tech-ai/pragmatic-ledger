@@ -41,7 +41,6 @@ jobs:
           PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: echo "//npm.pkg.github.com/:_authToken=${PACKAGES_TOKEN}" >> ~/.npmrc
       - run: npm ci --no-audit --no-fund
-      - run: npm run build
       - run: npm test
 
   image:
