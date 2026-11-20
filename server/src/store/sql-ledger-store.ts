@@ -41,6 +41,8 @@ export class SqlLedgerStore
         PendingAdminsOf: 'SELECT * FROM ledger_pending_admins WHERE client_id = $1 ORDER BY added_at, issuer, email',
         PendingAdmin: 'SELECT * FROM ledger_pending_admins WHERE issuer = $1 AND email = $2',
         DeletePendingAdmin: 'DELETE FROM ledger_pending_admins WHERE client_id = $1 AND issuer = $2 AND email = $3',
+        DeletePendingAdminAnywhere: 'DELETE FROM ledger_pending_admins WHERE issuer = $1 AND email = $2',
+        ClientOfAdminEmail: 'SELECT client_id FROM ledger_client_admins WHERE issuer = $1 AND lower(email) = $2',
         InsertPerson: 'INSERT INTO ledger_people (person_id, client_id, name, email, role, added_at) VALUES ($1, $2, $3, $4, $5, $6)',
         PeopleOf: 'SELECT * FROM ledger_people WHERE client_id = $1 ORDER BY name, person_id',
         People: 'SELECT * FROM ledger_people ORDER BY name, person_id',
@@ -177,6 +179,18 @@ export class SqlLedgerStore
     public async DeletePendingAdmin(clientId: string, issuer: string, email: string): Promise<boolean>
     {
         return (await this.session.Execute(SqlLedgerStore.Sql.DeletePendingAdmin, [clientId, issuer, email])) > 0
+    }
+
+    /** Drops the pending admin of `issuer` with `email` (already normal) at whichever client it waits. */
+    public async DeletePendingAdminAnywhere(issuer: string, email: string): Promise<boolean>
+    {
+        return (await this.session.Execute(SqlLedgerStore.Sql.DeletePendingAdminAnywhere, [issuer, email])) > 0
+    }
+
+    /** The client an admin of `issuer` whose email is `email` (already normal) administers, or null. */
+    public async ClientOfAdminEmail(issuer: string, email: string): Promise<string | null>
+    {
+        return this.One(SqlLedgerStore.Sql.ClientOfAdminEmail, [issuer, email], row => SqlLedgerStore.Text(row, SqlLedgerStore.Column.ClientId))
     }
 
     public async InsertPerson(person: PersonRecord): Promise<void>

@@ -252,7 +252,7 @@ export class LedgerService
                 throw new StaffProblem(StaffErrorCode.AdminTaken)
             }
             await store.InsertAdmin(new CustomerAdminRecord(clientId, subject, this.now()))
-            await store.DeletePendingAdmin(clientId, subject.Issuer, PendingAdminRecord.NormalEmail(subject.Email))
+            await store.DeletePendingAdminAnywhere(subject.Issuer, PendingAdminRecord.NormalEmail(subject.Email))
         }, clientId)
     }
 
@@ -276,7 +276,7 @@ export class LedgerService
         {
             await this.RequireClient(store, clientId)
             const normal = PendingAdminRecord.NormalEmail(email)
-            if ((await store.AdminsOf(clientId)).some(admin => admin.Subject.Issuer === issuer && PendingAdminRecord.NormalEmail(admin.Subject.Email) === normal))
+            if (await store.ClientOfAdminEmail(issuer, normal) !== null)
             {
                 throw new StaffProblem(StaffErrorCode.AdminTaken)
             }

@@ -262,8 +262,8 @@ describe('LedgerService: pending customer admins (by email, bound at first verif
         const h = await LedgerHarness.Create()
         await h.Service.Seed()
         const acme = await h.Service.CreateClient(ClientKind.Organisation, 'Acme')
-        await h.Service.AddAdmin(acme.ClientId, LedgerFixtures.Customer('u1', 'ann@acme.com'))
         await h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'ann@acme.com')
+        await h.Service.AddAdmin(acme.ClientId, LedgerFixtures.Customer('u1', 'ann-old@acme.com'))
         assert.equal(await h.Service.BindPendingAdmin(LedgerFixtures.Customer('u1', 'ann@acme.com')), null)
         assert.equal((await h.Service.Detail('pragmatic')).PendingAdmins.length, 1)
         await h.Service.RemovePendingAdmin('pragmatic', LedgerFixtures.Issuer, 'ANN@acme.com')
@@ -277,11 +277,13 @@ describe('LedgerService: pending customer admins (by email, bound at first verif
         await h.Service.AddAdmin('pragmatic', LedgerFixtures.Customer('u1', 'ann@pragmatic-tech.ai'))
         await Expect.StaffCode(h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'ANN@pragmatic-tech.ai'), StaffErrorCode.AdminTaken)
 
-        await h.Service.AddPendingAdmin('pragmatic', LedgerFixtures.Issuer, 'bo@pragmatic-tech.ai')
-        await h.Service.AddAdmin('pragmatic', LedgerFixtures.Customer('u2', 'Bo@pragmatic-tech.ai'))
-        assert.deepEqual((await h.Service.Detail('pragmatic')).PendingAdmins, [])
-
         const acme = await h.Service.CreateClient(ClientKind.Organisation, 'Acme')
+        await Expect.StaffCode(h.Service.AddPendingAdmin(acme.ClientId, LedgerFixtures.Issuer, 'ann@pragmatic-tech.ai'), StaffErrorCode.AdminTaken)
+
+        await h.Service.AddPendingAdmin(acme.ClientId, LedgerFixtures.Issuer, 'bo@pragmatic-tech.ai')
+        await h.Service.AddAdmin('pragmatic', LedgerFixtures.Customer('u2', 'Bo@pragmatic-tech.ai'))
+        assert.deepEqual((await h.Service.Detail(acme.ClientId)).PendingAdmins, [], 'cleared at any client')
+
         await h.Service.AddPendingAdmin(acme.ClientId, LedgerFixtures.Issuer, 'cy@acme.com')
         await h.Service.AddAdmin(acme.ClientId, LedgerFixtures.Customer('u3', 'cy-old@acme.com'))
         assert.equal(await h.Service.BindPendingAdmin(LedgerFixtures.Customer('u3', 'cy@acme.com')), null)

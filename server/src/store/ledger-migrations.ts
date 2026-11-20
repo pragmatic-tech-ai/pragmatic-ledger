@@ -27,6 +27,8 @@ export class LedgerMigrations extends SqlMigrationModule
     private static readonly V2 = new SqlMigration(2, [
         'CREATE TABLE ledger_pending_admins (issuer text NOT NULL, email text NOT NULL, client_id text NOT NULL, added_at timestamptz NOT NULL, PRIMARY KEY (issuer, email))',
         'CREATE INDEX ledger_pending_admins_client ON ledger_pending_admins (client_id)',
+        // An admin found by email (refusing a pending admin whose email already administers a client).
+        'CREATE INDEX ledger_client_admins_email ON ledger_client_admins (issuer, lower(email))',
     ])
 
     public readonly Name = 'ledger.records'

@@ -60,5 +60,7 @@ describe('PendingAdminBindingVerifier', () =>
         assert.equal(await new PendingAdminBindingVerifier(new FixedTokens(principal), broken, line => logs.push(line)).Verify('token'), principal)
         assert.equal(logs.length, 1)
         assert.ok(!logs[0]?.includes('owner@'), 'the log names no email')
+        assert.equal(await new PendingAdminBindingVerifier(new FixedTokens(Principals.Of('not an email', true)), broken, line => logs.push(line)).Verify('token') !== undefined, true)
+        assert.equal(logs.length, 1, 'a malformed email is skipped, not logged')
     })
 })

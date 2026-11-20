@@ -33,6 +33,23 @@ export class PendingAdminBindingVerifier implements IRealmTokenVerifier
         return new CentralLoginSubjectVerifier(new PendingAdminBindingVerifier(tokens, binder))
     }
 
+    /** The central-login subject, or null when the contract finds it malformed. */
+    private static SubjectOf(issuer: string, subject: string, email: string): CentralLoginSubject | null
+    {
+        try
+        {
+            return CentralLoginSubject.Of(issuer, subject, email)
+        }
+        catch (err)
+        {
+            if (err instanceof BadRequestProblem)
+            {
+                return null
+            }
+            throw err
+        }
+    }
+
     public async Verify(token: string): Promise<RealmTokenPrincipal | undefined>
     {
         const principal = await this.tokens.Verify(token)
@@ -45,16 +62,17 @@ export class PendingAdminBindingVerifier implements IRealmTokenVerifier
 
     private async Bind(issuer: string, subject: string, email: string): Promise<void>
     {
+        const account = PendingAdminBindingVerifier.SubjectOf(issuer, subject, email)
+        if (account === null)
+        {
+            return
+        }
         try
         {
-            await this.binder.BindPendingAdmin(CentralLoginSubject.Of(issuer, subject, email))
+            await this.binder.BindPendingAdmin(account)
         }
         catch (err)
         {
-            if (err instanceof BadRequestProblem)
-            {
-                return
-            }
             this.log(PendingAdminBindingVerifier.LogPrefix + (err instanceof Error ? err.message : String(err)))
         }
     }
