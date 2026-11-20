@@ -2,11 +2,11 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { AppHost, AppHostConfig, ProblemMapper, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
-import { ClientKind, CustomerCallAuthenticator } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { CentralLoginSubjectVerifier, ClientKind, CustomerCallAuthenticator } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { RealmTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import { CancelSubscriptionRequest, CancelWhen, LedgerApiClient, LedgerApiError, LedgerApiLink, LedgerApiRoutes, LedgerErrorCode, RegisterClientRequest, StartCheckoutRequest, SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { FakeOidcHttpClient, FakeOidcIdp } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc/testing'
 import { EntitlementLimits } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
-import { CentralLoginTokenVerifier } from '../../auth/central-login-token-verifier.js'
 import { LedgerApiService } from '../ledger-api-service.js'
 import { LedgerFixtures, LedgerHarness } from '../../tests/support/ledger-harness.js'
 
@@ -24,7 +24,7 @@ class ApiFixture
         this.Harness = await (await LedgerHarness.Create()).WithTeamPlan()
         await this.Harness.Service.UpsertPlan({ PlanId: 'internal', Name: 'Internal', Description: '', Limits: EntitlementLimits.Of({ tenants: 1000 }), PaddlePriceId: null, Offered: true })
         this.Idp = await FakeOidcIdp.Create('https://securetoken.google.com/pragmatic-identity')
-        const verifier = new CentralLoginTokenVerifier({ Issuer: this.Idp.Issuer, Audience: ApiFixture.Audience, Http: new FakeOidcHttpClient(this.Idp) })
+        const verifier = new CentralLoginSubjectVerifier(new RealmTokenVerifier({ Issuer: this.Idp.Issuer, Audience: ApiFixture.Audience, RequireEmail: true, Http: new FakeOidcHttpClient(this.Idp) }))
         const secret = randomBytes(32)
         const routes = new LedgerApiRoutes(new LedgerApiService(this.Harness.Service, this.Harness.Billing), new CustomerCallAuthenticator(LedgerApiLink.CredentialFromSecret(secret), verifier)).MountOn(new RouteTable())
         this.Host = new AppHost(new AppHostConfig(), { Routes: routes, Problems: new ProblemMapper(() => undefined) })

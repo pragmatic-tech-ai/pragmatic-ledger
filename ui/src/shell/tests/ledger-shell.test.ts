@@ -144,6 +144,12 @@ describe('LedgerBoot', () =>
         assert.equal(LedgerShellConfig.Config.Paths.OidcBegin, '/auth/oidc/begin')
     })
 
+    it('hides Change password: staff sign in by OIDC only and the ledger offers no own-password change', () =>
+    {
+        assert.equal(LedgerShellConfig.Config.ChangesPassword, false)
+        assert.equal(LedgerShellConfig.Config.HidesUnofferedActions, true)
+    })
+
     it('StartShell binds the session and opens Clients; a 401 then expires the session', async () =>
     {
         const fx = new ShellFixture()

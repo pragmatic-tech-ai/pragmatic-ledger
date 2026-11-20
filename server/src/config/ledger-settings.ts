@@ -27,6 +27,9 @@ export class LedgerSettings
     private static readonly MissingPrefix = 'missing '
     private static readonly InvalidPrefix = 'invalid '
     private static readonly UnreadablePrefix = 'unreadable secret file '
+    private static readonly UnreadableFilePrefix = 'unreadable file '
+    /** Settings that name a file which is not a secret (a CA bundle); it must be readable at start too. */
+    private static readonly FileSettings: ReadonlySet<LedgerSetting> = new Set([LedgerComponent.OidcCaBundleSetting])
     private static readonly ListSeparator = ','
     private static readonly TrueValues: ReadonlySet<string> = new Set(['true', '1', 'yes'])
     private static readonly FalseValues: ReadonlySet<string> = new Set(['false', '0', 'no'])
@@ -71,6 +74,11 @@ export class LedgerSettings
                 problems.push(LedgerSettings.UnreadablePrefix + setting.Source)
                 continue
             }
+            if (LedgerSettings.FileSettings.has(setting) && !LedgerSettings.Readable(raw))
+            {
+                problems.push(LedgerSettings.UnreadableFilePrefix + setting.Source)
+                continue
+            }
             values.set(LedgerSettings.Key(setting), value)
         }
         if (problems.length > 0)
@@ -87,6 +95,7 @@ export class LedgerSettings
     public get AllowedHosts(): readonly string[] { return this.List(LedgerComponent.AllowedHostsSetting) }
     public get WebhookHosts(): readonly string[] { return this.List(LedgerComponent.WebhookHostsSetting) }
     public get TrustedProxy(): boolean { return this.Flag(LedgerComponent.TrustedProxySetting) }
+    public get OidcCaBundleFile(): string | undefined { return this.OptionalText(LedgerComponent.OidcCaBundleSetting) }
     public get DatabaseUrlFile(): string { return this.Text(LedgerComponent.DatabaseUrlSetting) }
     public get RealmIssuer(): string { return this.Text(LedgerComponent.RealmIssuerSetting) }
     public get RealmDiscoveryUrl(): string | undefined { return this.OptionalText(LedgerComponent.RealmDiscoveryUrlSetting) }

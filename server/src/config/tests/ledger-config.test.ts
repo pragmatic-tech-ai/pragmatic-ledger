@@ -111,6 +111,16 @@ describe('LedgerSettings', () =>
         assert.deepEqual(settings.AllowedHosts, [])
         assert.equal(settings.PublicUrl.host, 'ledger.mesh.pragmatic-tech.ai')
         assert.equal(settings.RealmDiscoveryUrl, undefined)
+        assert.equal(settings.OidcCaBundleFile, undefined)
+    })
+
+    it('reads the OIDC CA bundle file (a realm on a private CA) and refuses one it cannot read', () =>
+    {
+        const env = ConfigFixture.Environment()
+        env.PRAGMATIC_LEDGER_OIDC_CA_BUNDLE = ConfigFixture.Secret('ca.pem')
+        assert.equal(LedgerSettings.FromEnvironment(env).OidcCaBundleFile, env.PRAGMATIC_LEDGER_OIDC_CA_BUNDLE)
+        env.PRAGMATIC_LEDGER_OIDC_CA_BUNDLE = join(ConfigFixture.Dir, 'no-ca.pem')
+        assert.throws(() => LedgerSettings.FromEnvironment(env), (err: unknown) => err instanceof LedgerSettingsError && err.Problems.includes('unreadable file PRAGMATIC_LEDGER_OIDC_CA_BUNDLE') && !err.message.includes('no-ca.pem'))
     })
 
     it('refuses to start without its secrets, naming the variables and never a value', () =>

@@ -36,7 +36,7 @@ export enum LedgerOption
 export class LedgerComponent
 {
     public static readonly Name = 'pragmatic-ledger'
-    public static readonly Version = '0.1.0'
+    public static readonly Version = '0.1.1'
     /** The one application role for now (§8.1: the role list waits for the sales process). In the realm's claims it is
      *  `pragmatic-ledger:staff` (application roles are keyed by component name). */
     public static readonly StaffRole = 'staff'
@@ -63,6 +63,7 @@ export class LedgerComponent
     public static readonly PublicUrlSetting = new LedgerSetting(LedgerOption.Core, 'publicUrl', SettingType.Url, 'PRAGMATIC_LEDGER_PUBLIC_URL', 'The browser-facing URL of the staff UI (its host is allowed; the sign-in callback is under it).', true)
     public static readonly AllowedHostsSetting = new LedgerSetting(LedgerOption.Core, 'allowedHosts', SettingType.List, 'PRAGMATIC_LEDGER_ALLOWED_HOSTS', 'More host names the staff UI answers on (comma-separated).', false, false, [])
     public static readonly WebhookHostsSetting = new LedgerSetting(LedgerOption.Core, 'webhookHosts', SettingType.List, 'PRAGMATIC_LEDGER_WEBHOOK_HOSTS', 'Host names the webhook listener answers on (comma-separated; loopback always).', false, false, [])
+    public static readonly OidcCaBundleSetting = new LedgerSetting(LedgerOption.Core, 'oidcCaBundle', SettingType.String, 'PRAGMATIC_LEDGER_OIDC_CA_BUNDLE', 'A PEM CA bundle file (a mounted config or secret file) trusted besides the public roots by the realm sign-in and the central-login verifier: a realm on a private CA.')
     public static readonly TrustedProxySetting = new LedgerSetting(LedgerOption.Core, 'trustedProxy', SettingType.Boolean, 'PRAGMATIC_LEDGER_TRUSTED_PROXY', 'Whether the ledger sits behind a trusted reverse proxy (x-forwarded-* honoured).', false, false, false)
     public static readonly DatabaseUrlSetting = new LedgerSetting(LedgerOption.Core, 'databaseUrl', SettingType.String, 'PRAGMATIC_LEDGER_DATABASE_URL_FILE', 'The ledger database URL (a mounted secret file: postgres://...).', true, true)
     public static readonly RealmIssuerSetting = new LedgerSetting(LedgerOption.Realm, 'issuer', SettingType.Url, 'PRAGMATIC_LEDGER_REALM_ISSUER', 'Issuer of the Pragmatic tenant realm.', true)
@@ -87,6 +88,7 @@ export class LedgerComponent
         LedgerComponent.AllowedHostsSetting,
         LedgerComponent.WebhookHostsSetting,
         LedgerComponent.TrustedProxySetting,
+        LedgerComponent.OidcCaBundleSetting,
         LedgerComponent.DatabaseUrlSetting,
         LedgerComponent.RealmIssuerSetting,
         LedgerComponent.RealmDiscoveryUrlSetting,

@@ -1,6 +1,6 @@
 {
   "name": "pragmatic-ledger",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -17,10 +17,6 @@
     "server",
     "ui"
   ],
-  "overrides": {
-    "@pragmatic-tech-ai/mural": "0.67.1",
-    "@pragmatic-tech-ai/todl-runtime": "0.7.0"
-  },
   "scripts": {
     "build": "npm run build -w packages/pragmatic-commerce-paddle && npm run build -w server && npm run build -w ui",
     "pretest": "npm run build",

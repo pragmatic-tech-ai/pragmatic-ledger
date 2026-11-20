@@ -4,13 +4,13 @@ import { fileURLToPath } from 'node:url'
 import { AppHost, AppHostConfig, AuditTrail, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SqlAuditRepository, SqlSessionRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { PaddleApiKey, PaddleClient, PaddleWebhookSignature } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import type { IPaddleHttp } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
-import { CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { CentralLoginSubjectVerifier, CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { RealmTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import type { IHttpClient } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import { LedgerApiLink, LedgerApiRoutes } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { PgSession, SqlOidcFlowStateStore } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
 import { PostgresPoolFactory } from '@pragmatic-tech-ai/pragmatic-realm-custom'
 import type { ISqlSession } from '@pragmatic-tech-ai/todl'
-import { CentralLoginTokenVerifier } from '../auth/central-login-token-verifier.js'
 import { LedgerComponent } from '../config/ledger-component.js'
 import type { LedgerSettings } from '../config/ledger-settings.js'
 import { LedgerApiService } from '../ledger/ledger-api-service.js'
@@ -83,7 +83,7 @@ export class LedgerApplication
 
         const paddle = new PaddleClient(settings.PaddleApiUrl, await PaddleApiKey.FromFile(settings.PaddleApiKeyFile), seams.PaddleHttp)
         const signature = await PaddleWebhookSignature.FromFile(settings.PaddleWebhookSecretFile, settings.WebhookToleranceSeconds)
-        const verifier = new CentralLoginTokenVerifier({ Issuer: settings.CentralIssuer, Audience: settings.CentralAudience, Http: seams.CentralHttp })
+        const verifier = new CentralLoginSubjectVerifier(new RealmTokenVerifier({ Issuer: settings.CentralIssuer, Audience: settings.CentralAudience, RequireEmail: true, Http: seams.CentralHttp, CaBundleFile: settings.OidcCaBundleFile }))
         const customers = new CustomerCallAuthenticator(LedgerApiLink.CredentialFromFile(settings.LedgerApiSecretFile), verifier)
 
         const publicUrl = settings.PublicUrl
@@ -99,7 +99,7 @@ export class LedgerApplication
         })
 
         const routes = new RouteTable()
-        new OidcLoginEndpoint(new OidcRelyingParty(flows), realm, gate).Register(routes)
+        new OidcLoginEndpoint(new OidcRelyingParty(flows, { CaBundleFile: settings.OidcCaBundleFile }), realm, gate).Register(routes)
         new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole).MountOn(routes)
         new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers).MountOn(routes)
         const problems = new ProblemMapper(err => console.error(A.LogPrefix, err))
