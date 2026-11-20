@@ -5,7 +5,7 @@ import { AppHost, AppHostConfig, AuditTrail, InternalApiCredential, MuralBundle,
 import { PaddleApiKey, PaddleClient, PaddleWebhookSignature } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import type { IPaddleHttp } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import { CentralLoginSubjectVerifier, CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
-import { RealmTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
+import { CentralLoginTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-pragmatic'
 import type { IHttpClient } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import { LedgerApiLink, LedgerApiRoutes } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { PgSession, SqlOidcFlowStateStore } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
@@ -83,7 +83,7 @@ export class LedgerApplication
 
         const paddle = new PaddleClient(settings.PaddleApiUrl, await PaddleApiKey.FromFile(settings.PaddleApiKeyFile), seams.PaddleHttp)
         const signature = await PaddleWebhookSignature.FromFile(settings.PaddleWebhookSecretFile, settings.WebhookToleranceSeconds)
-        const verifier = new CentralLoginSubjectVerifier(new RealmTokenVerifier({ Issuer: settings.CentralIssuer, Audience: settings.CentralAudience, RequireEmail: true, Http: seams.CentralHttp, CaBundleFile: settings.OidcCaBundleFile }))
+        const verifier = new CentralLoginSubjectVerifier(new CentralLoginTokenVerifier({ Issuer: settings.CentralIssuer, Audience: settings.CentralAudience, Http: seams.CentralHttp, CaBundleFile: settings.OidcCaBundleFile }))
         const customers = new CustomerCallAuthenticator(LedgerApiLink.CredentialFromFile(settings.LedgerApiSecretFile), verifier)
 
         const publicUrl = settings.PublicUrl

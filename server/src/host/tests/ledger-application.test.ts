@@ -34,7 +34,7 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
     {
         realm = await FakeOidcIdp.Create('https://login.pragmatic-tech.ai/realms/pragmatic')
         realmHttp = new FakeOidcHttpClient(realm)
-        const central = await FakeOidcIdp.Create('https://securetoken.google.com/pragmatic-identity')
+        const central = await FakeOidcIdp.Create('https://login.pragmatic-tech.ai/realms/central')
         const bundle = join(AppFixture.Dir, 'ui')
         mkdirSync(bundle)
         writeFileSync(join(bundle, 'index.html'), '<!doctype html><title>Pragmatic Ledger</title>')
@@ -45,7 +45,7 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
             PRAGMATIC_LEDGER_REALM_CLIENT_ID: 'pragmatic-ledger',
             PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE: AppFixture.File('client', 'realm-client-secret\n'),
             PRAGMATIC_LEDGER_CENTRAL_ISSUER: central.Issuer,
-            PRAGMATIC_LEDGER_CENTRAL_AUDIENCE: 'pragmatic-identity',
+            PRAGMATIC_LEDGER_CENTRAL_AUDIENCE: 'pragmatic-cabinet',
             PRAGMATIC_LEDGER_API_SECRET_FILE: AppFixture.File('api', randomBytes(32)),
             PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE: AppFixture.File('paddle', 'pdl_sdbx_apikey_test\n'),
             PRAGMATIC_LEDGER_PADDLE_WEBHOOK_SECRET_FILE: AppFixture.File('hook', 'pdl_ntfset_secret\n'),
@@ -80,6 +80,8 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
             realmHttp.NextTokenResponse = realm.TokenResponse(await realm.MintIdToken({ sub: 'staff-1', aud: 'pragmatic-ledger', nonce: authorize.searchParams.get('nonce'), email: 'ann@pragmatic-tech.ai', ...roles }))
             const callback = await fetch(main + '/auth/oidc/callback?code=c&state=' + encodeURIComponent(authorize.searchParams.get('state') ?? ''), { redirect: 'manual' })
             assert.equal(callback.status, 302)
+            // Lax: the callback is a cross-site redirect back from the realm's login page (app-host 0.12.0's OIDC default).
+            assert.match(callback.headers.get('set-cookie') ?? '', /^ledger_session=[^;]+; HttpOnly; SameSite=Lax;/)
             return (callback.headers.get('set-cookie') ?? '').split(';')[0] as string
         }
         const staff = await SignIn({ roles: [], app_roles: { 'pragmatic-ledger': ['staff'], 'pragmatic-platform-admin': ['operator'] } })

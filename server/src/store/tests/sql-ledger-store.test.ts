@@ -16,7 +16,7 @@ import { OutboxState, StatementOutboxEntry } from '../../domain/statement-outbox
 
 const At = new Date('2026-11-20T10:00:00.000Z')
 const Later = new Date('2026-11-20T11:00:00.000Z')
-const Issuer = 'https://securetoken.google.com/pragmatic-identity'
+const Issuer = 'https://login.pragmatic-tech.ai/realms/central'
 
 SqlTestSessions.Describe('SqlLedgerStore', (makeSession, label) =>
 {

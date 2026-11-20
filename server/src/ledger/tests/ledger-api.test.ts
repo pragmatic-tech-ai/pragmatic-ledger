@@ -12,7 +12,7 @@ import { LedgerFixtures, LedgerHarness } from '../../tests/support/ledger-harnes
 
 class ApiFixture
 {
-    public static readonly Audience = 'pragmatic-identity'
+    public static readonly Audience = 'pragmatic-cabinet'
 
     public Host!: AppHost
     public Client!: LedgerApiClient
@@ -23,7 +23,7 @@ class ApiFixture
     {
         this.Harness = await (await LedgerHarness.Create()).WithTeamPlan()
         await this.Harness.Service.UpsertPlan({ PlanId: 'internal', Name: 'Internal', Description: '', Limits: EntitlementLimits.Of({ tenants: 1000 }), PaddlePriceId: null, Offered: true })
-        this.Idp = await FakeOidcIdp.Create('https://securetoken.google.com/pragmatic-identity')
+        this.Idp = await FakeOidcIdp.Create('https://login.pragmatic-tech.ai/realms/central')
         const verifier = new CentralLoginSubjectVerifier(new RealmTokenVerifier({ Issuer: this.Idp.Issuer, Audience: ApiFixture.Audience, RequireEmail: true, Http: new FakeOidcHttpClient(this.Idp) }))
         const secret = randomBytes(32)
         const routes = new LedgerApiRoutes(new LedgerApiService(this.Harness.Service, this.Harness.Billing), new CustomerCallAuthenticator(LedgerApiLink.CredentialFromSecret(secret), verifier)).MountOn(new RouteTable())
@@ -76,7 +76,7 @@ describe('ledger internal API (cabinet -> ledger) end to end', () =>
         await Expect.Code(stranger.ListPlans(), LedgerErrorCode.Unauthorized)
         await Expect.Code(f.Client.MyClient('not-a-token'), LedgerErrorCode.NotSignedIn)
         await Expect.Code(f.Client.MyClient(await f.Token('u1', { aud: 'someone-else' })), LedgerErrorCode.NotSignedIn)
-        const other = await FakeOidcIdp.Create('https://securetoken.google.com/pragmatic-identity')
+        const other = await FakeOidcIdp.Create('https://login.pragmatic-tech.ai/realms/central')
         await Expect.Code(f.Client.MyClient(await other.MintIdToken({ sub: 'u1', aud: ApiFixture.Audience, email: 'u1@acme.com' })), LedgerErrorCode.NotSignedIn)
         await Expect.Code(f.Client.MyClient(await f.Token('u1', { email: undefined })), LedgerErrorCode.NotSignedIn)
     })

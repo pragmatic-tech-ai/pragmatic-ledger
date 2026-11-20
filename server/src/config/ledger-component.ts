@@ -1,5 +1,6 @@
 import { ComponentDescriptorBuilder, SettingType } from '@pragmatic-tech-ai/pragmatic-component'
 import type { ComponentDescriptor, JsonValue, OptionBuilder } from '@pragmatic-tech-ai/pragmatic-component'
+import { CentralLoginTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-pragmatic'
 
 /** One setting as the ledger reads it: the environment variable it comes from (for a secret, the one naming the
  *  mounted secret file) and what it means. */
@@ -36,7 +37,7 @@ export enum LedgerOption
 export class LedgerComponent
 {
     public static readonly Name = 'pragmatic-ledger'
-    public static readonly Version = '0.1.1'
+    public static readonly Version = '0.1.2'
     /** The one application role for now (§8.1: the role list waits for the sales process). In the realm's claims it is
      *  `pragmatic-ledger:staff` (application roles are keyed by component name). */
     public static readonly StaffRole = 'staff'
@@ -46,6 +47,11 @@ export class LedgerComponent
     public static readonly WebhookPortName = 'webhook'
     public static readonly HealthPath = '/healthz'
     public static readonly SandboxApiUrl = 'https://sandbox-api.paddle.com'
+    /** The central login's issuer: the central realm (Sign in with Pragmatic). */
+    public static readonly CentralIssuer = CentralLoginTokenVerifier.Issuer
+    /** The audience of the tokens the ledger receives: the personal cabinet's client id at the central realm (the
+     *  cabinet forwards its customers' ID tokens). */
+    public static readonly CabinetClientId = 'pragmatic-cabinet'
 
     private static readonly StaffRoleDescription = 'Our staff: read and keep the commercial record (clients, people, plans, entitlements, campaigns).'
     private static readonly SourceSeparator = ': '
@@ -70,8 +76,8 @@ export class LedgerComponent
     public static readonly RealmDiscoveryUrlSetting = new LedgerSetting(LedgerOption.Realm, 'discoveryUrl', SettingType.Url, 'PRAGMATIC_LEDGER_REALM_DISCOVERY_URL', 'The realm discovery document, when not under the issuer.')
     public static readonly RealmClientIdSetting = new LedgerSetting(LedgerOption.Realm, 'clientId', SettingType.String, 'PRAGMATIC_LEDGER_REALM_CLIENT_ID', 'The ledger client id at the realm.', true)
     public static readonly RealmClientSecretSetting = new LedgerSetting(LedgerOption.Realm, 'clientSecret', SettingType.String, 'PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE', 'The ledger client secret at the realm (a mounted secret file).', true, true)
-    public static readonly CentralIssuerSetting = new LedgerSetting(LedgerOption.Central, 'issuer', SettingType.Url, 'PRAGMATIC_LEDGER_CENTRAL_ISSUER', 'Issuer of the central login (https://securetoken.google.com/<project>).', true)
-    public static readonly CentralAudienceSetting = new LedgerSetting(LedgerOption.Central, 'audience', SettingType.String, 'PRAGMATIC_LEDGER_CENTRAL_AUDIENCE', 'Audience of central-login ID tokens (the Identity Platform project id).', true)
+    public static readonly CentralIssuerSetting = new LedgerSetting(LedgerOption.Central, 'issuer', SettingType.Url, 'PRAGMATIC_LEDGER_CENTRAL_ISSUER', 'Issuer of the central login (the central realm).', false, false, LedgerComponent.CentralIssuer)
+    public static readonly CentralAudienceSetting = new LedgerSetting(LedgerOption.Central, 'audience', SettingType.String, 'PRAGMATIC_LEDGER_CENTRAL_AUDIENCE', 'Audience of the central-login ID tokens the ledger receives (the personal cabinet client id at the central realm).', false, false, LedgerComponent.CabinetClientId)
     public static readonly CentralLedgerApiSecretSetting = new LedgerSetting(LedgerOption.Central, 'ledgerApiSecret', SettingType.String, 'PRAGMATIC_LEDGER_API_SECRET_FILE', 'The shared secret of the personal cabinet to ledger link (a mounted secret file, at least 32 bytes).', true, true)
     public static readonly PaddleApiUrlSetting = new LedgerSetting(LedgerOption.Paddle, 'apiUrl', SettingType.Url, 'PRAGMATIC_LEDGER_PADDLE_API_URL', 'Paddle Billing API (sandbox until the contracting entity is settled).', false, false, LedgerComponent.SandboxApiUrl)
     public static readonly PaddleApiKeySetting = new LedgerSetting(LedgerOption.Paddle, 'apiKey', SettingType.String, 'PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE', 'The Paddle API key (a mounted secret file).', true, true)

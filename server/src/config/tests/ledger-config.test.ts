@@ -27,8 +27,6 @@ class ConfigFixture
             PRAGMATIC_LEDGER_REALM_ISSUER: 'https://login.pragmatic-tech.ai/realms/pragmatic',
             PRAGMATIC_LEDGER_REALM_CLIENT_ID: 'pragmatic-ledger',
             PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE: ConfigFixture.Secret('client'),
-            PRAGMATIC_LEDGER_CENTRAL_ISSUER: 'https://securetoken.google.com/pragmatic-identity',
-            PRAGMATIC_LEDGER_CENTRAL_AUDIENCE: 'pragmatic-identity',
             PRAGMATIC_LEDGER_API_SECRET_FILE: ConfigFixture.Secret('api'),
             PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE: ConfigFixture.Secret('paddle'),
             PRAGMATIC_LEDGER_PADDLE_WEBHOOK_SECRET_FILE: ConfigFixture.Secret('hook'),
@@ -112,6 +110,16 @@ describe('LedgerSettings', () =>
         assert.equal(settings.PublicUrl.host, 'ledger.mesh.pragmatic-tech.ai')
         assert.equal(settings.RealmDiscoveryUrl, undefined)
         assert.equal(settings.OidcCaBundleFile, undefined)
+    })
+
+    it('defaults the central login to the central realm and the cabinet as audience (the tokens it forwards)', () =>
+    {
+        const settings = LedgerSettings.FromEnvironment(ConfigFixture.Environment())
+        assert.equal(settings.CentralIssuer, 'https://login.pragmatic-tech.ai/realms/central')
+        assert.equal(settings.CentralAudience, 'pragmatic-cabinet')
+        const pinned = LedgerSettings.FromEnvironment({ ...ConfigFixture.Environment(), PRAGMATIC_LEDGER_CENTRAL_ISSUER: 'https://login.test/realms/central', PRAGMATIC_LEDGER_CENTRAL_AUDIENCE: 'cabinet-dev' })
+        assert.equal(pinned.CentralIssuer, 'https://login.test/realms/central')
+        assert.equal(pinned.CentralAudience, 'cabinet-dev')
     })
 
     it('reads the OIDC CA bundle file (a realm on a private CA) and refuses one it cannot read', () =>

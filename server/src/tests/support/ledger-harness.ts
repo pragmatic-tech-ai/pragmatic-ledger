@@ -70,7 +70,7 @@ export class FakeBilling implements IBillingProvider
 /** Fixed values the tests share. */
 export class LedgerFixtures
 {
-    public static readonly Issuer = 'https://securetoken.google.com/pragmatic-identity'
+    public static readonly Issuer = 'https://login.pragmatic-tech.ai/realms/central'
     public static readonly PriceId = 'pri_01hv8x29kz0t586xy6zn1a62ny'
     public static readonly SubscriptionId = 'sub_01hv8y5ehszzq0yv20ttx3166y'
     public static readonly CustomerId = 'ctm_01hv8wt8nffez4p2t6typn4a5j'
