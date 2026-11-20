@@ -1,0 +1,209 @@
+import { BadRequestProblem, HttpMethod, JsonFields, RouteAuth } from '@pragmatic-tech-ai/pragmatic-app-host'
+import type { IAuditRepository, RequestContext, RouteDefinition, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { CentralLoginSubject, ClientKinds, EntitlementLimits } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { PaddleReference, RegisterClientRequest } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
+import type { LedgerService } from '../ledger/ledger-service.js'
+import { StaffErrorCode, StaffProblem } from '../ledger/staff-problem.js'
+import { StaffViews } from './staff-views.js'
+
+/** The staff API's paths (under `/api/ledger/`). */
+export class StaffApiPaths
+{
+    public static readonly Base = '/api/ledger/'
+    public static readonly Clients = StaffApiPaths.Base + 'clients'
+    public static readonly Client = StaffApiPaths.Clients + '/:clientId'
+    public static readonly Admins = StaffApiPaths.Client + '/admins'
+    public static readonly RemoveAdmin = StaffApiPaths.Admins + '/remove'
+    public static readonly ClientPeople = StaffApiPaths.Client + '/people'
+    public static readonly RemovePerson = StaffApiPaths.ClientPeople + '/:personId/remove'
+    public static readonly Grant = StaffApiPaths.Client + '/grant'
+    public static readonly Hold = StaffApiPaths.Client + '/hold'
+    public static readonly Release = StaffApiPaths.Client + '/release'
+    public static readonly People = StaffApiPaths.Base + 'people'
+    public static readonly Plans = StaffApiPaths.Base + 'plans'
+    public static readonly Entitlements = StaffApiPaths.Base + 'entitlements'
+    public static readonly Campaigns = StaffApiPaths.Base + 'campaigns'
+    public static readonly Codes = StaffApiPaths.Campaigns + '/:campaignId/codes'
+    public static readonly Audit = StaffApiPaths.Base + 'audit'
+}
+
+/**
+ * The staff UI's API: every route needs a session holding the ledger's application role (`staff`), and every
+ * mutation is a `POST` with a JSON object body, strictly read (unknown members refused) and audited by the host.
+ */
+export class StaffApiRoutes
+{
+    public static readonly BodyLimit = 32 * 1024
+    private static readonly AuditLimit = 200
+    private static readonly StatusOk = 200
+    private static readonly ClientIdParam = 'clientId'
+    private static readonly PersonIdParam = 'personId'
+    private static readonly CampaignIdParam = 'campaignId'
+    private static readonly MaxEmail = 254
+    private static readonly MaxRole = 100
+    private static readonly MaxReason = 500
+    private static readonly EmailPattern = /^[^\s@]+@[^\s@]+$/
+    private static readonly PositiveOrNull = ': must be a positive integer or null'
+    private static readonly F = {
+        Kind: 'Kind', Name: 'Name', Issuer: 'Issuer', Subject: 'Subject', Email: 'Email', Role: 'Role', PlanId: 'PlanId',
+        Reason: 'Reason', Description: 'Description', PaddlePriceId: 'PaddlePriceId', Offered: 'Offered', Limits: 'Limits',
+        CampaignId: 'CampaignId', Code: 'Code', MaxUses: 'MaxUses', ExpiresAt: 'ExpiresAt',
+        Clients: 'Clients', People: 'People', Plans: 'Plans', Entitlements: 'Entitlements', Campaigns: 'Campaigns', Entries: 'Entries',
+    } as const
+
+    public constructor(private readonly ledger: LedgerService, private readonly audit: IAuditRepository, private readonly staffRole: string)
+    {
+    }
+
+    public MountOn(table: RouteTable): RouteTable
+    {
+        for (const route of this.Definitions())
+        {
+            table.Add(route)
+        }
+        return table
+    }
+
+    public Definitions(): RouteDefinition[]
+    {
+        const P = StaffApiPaths
+        return [
+            this.Get(P.Clients, async () => ({ [StaffApiRoutes.F.Clients]: (await this.ledger.Summaries()).map(s => StaffViews.ClientRow(s)) })),
+            this.Get(P.Client, async ctx => StaffViews.Detail(await this.ledger.Detail(ctx.Param(StaffApiRoutes.ClientIdParam)))),
+            this.Post(P.Clients, async (_ctx, body) =>
+            {
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Kind, StaffApiRoutes.F.Name])
+                const client = await this.ledger.CreateClient(fields.Enum(StaffApiRoutes.F.Kind, ClientKinds.All), fields.String(StaffApiRoutes.F.Name, { Max: ClientKinds.MaxNameLength }))
+                return StaffViews.Detail(await this.ledger.Detail(client.ClientId))
+            }),
+            this.ClientPost(P.Admins, async (clientId, body) => this.ledger.AddAdmin(clientId, CentralLoginSubject.Parse(body))),
+            this.ClientPost(P.RemoveAdmin, async (clientId, body) =>
+            {
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Issuer, StaffApiRoutes.F.Subject])
+                await this.ledger.RemoveAdmin(clientId, fields.String(StaffApiRoutes.F.Issuer, { Max: 512 }), fields.String(StaffApiRoutes.F.Subject, { Max: 255 }))
+            }),
+            this.ClientPost(P.ClientPeople, async (clientId, body) =>
+            {
+                const F = StaffApiRoutes.F
+                const fields = JsonFields.Of(body).OnlyKnown([F.Name, F.Email, F.Role])
+                await this.ledger.AddPerson(clientId, fields.String(F.Name, { Max: ClientKinds.MaxNameLength }), fields.String(F.Email, { Max: StaffApiRoutes.MaxEmail, Pattern: StaffApiRoutes.EmailPattern }), fields.String(F.Role, { Min: 0, Max: StaffApiRoutes.MaxRole }))
+            }),
+            this.ClientPost(P.RemovePerson, async (clientId, body, ctx) =>
+            {
+                JsonFields.Of(body).OnlyKnown([])
+                await this.ledger.RemovePerson(clientId, ctx.Param(StaffApiRoutes.PersonIdParam))
+            }),
+            this.ClientPost(P.Grant, async (clientId, body) =>
+            {
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.PlanId])
+                await this.ledger.GrantPlan(clientId, fields.String(StaffApiRoutes.F.PlanId, { Pattern: ClientKinds.IdPattern }))
+            }),
+            this.ClientPost(P.Hold, async (clientId, body) =>
+            {
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Reason])
+                await this.ledger.Hold(clientId, fields.String(StaffApiRoutes.F.Reason, { Max: StaffApiRoutes.MaxReason }))
+            }),
+            this.ClientPost(P.Release, async (clientId, body) =>
+            {
+                JsonFields.Of(body).OnlyKnown([])
+                await this.ledger.Release(clientId)
+            }),
+            this.Get(P.People, async () => ({ [StaffApiRoutes.F.People]: (await this.ledger.People()).map(p => StaffViews.Person(p)) })),
+            this.Get(P.Plans, async () => ({ [StaffApiRoutes.F.Plans]: (await this.ledger.Plans()).map(p => StaffViews.Plan(p)) })),
+            this.Post(P.Plans, async (_ctx, body) =>
+            {
+                const F = StaffApiRoutes.F
+                const fields = JsonFields.Of(body).OnlyKnown([F.PlanId, F.Name, F.Description, F.Limits, F.PaddlePriceId, F.Offered])
+                const plan = await this.ledger.UpsertPlan({
+                    PlanId: fields.String(F.PlanId, { Pattern: ClientKinds.IdPattern }),
+                    Name: fields.String(F.Name, { Max: ClientKinds.MaxNameLength }),
+                    Description: fields.String(F.Description, { Min: 0, Max: 2000 }),
+                    Limits: EntitlementLimits.Read(fields),
+                    PaddlePriceId: fields.NullableString(F.PaddlePriceId, { Pattern: PaddleReference.IdPattern }),
+                    Offered: fields.Boolean(F.Offered),
+                })
+                return StaffViews.Plan(plan)
+            }),
+            this.Get(P.Entitlements, async () => ({ [StaffApiRoutes.F.Entitlements]: (await this.ledger.Entitlements()).map(e => StaffViews.Entitlement(e)) })),
+            this.Get(P.Campaigns, async () => ({ [StaffApiRoutes.F.Campaigns]: (await this.ledger.Campaigns()).map(([c, codes]) => StaffViews.Campaign(c, codes)) })),
+            this.Post(P.Campaigns, async (_ctx, body) =>
+            {
+                const F = StaffApiRoutes.F
+                const fields = JsonFields.Of(body).OnlyKnown([F.CampaignId, F.Name])
+                const campaignId = fields.String(F.CampaignId, { Pattern: ClientKinds.IdPattern })
+                await this.ledger.CreateCampaign(campaignId, fields.String(F.Name, { Max: ClientKinds.MaxNameLength }))
+                return this.CampaignView(campaignId)
+            }),
+            this.Post(P.Codes, async (ctx, body) =>
+            {
+                const F = StaffApiRoutes.F
+                const campaignId = ctx.Param(StaffApiRoutes.CampaignIdParam)
+                const fields = JsonFields.Of(body).OnlyKnown([F.Code, F.MaxUses, F.ExpiresAt])
+                await this.ledger.AddCode(campaignId, {
+                    Code: fields.String(F.Code, { Pattern: RegisterClientRequest.CodePattern }),
+                    MaxUses: fields.NullableRead(F.MaxUses, (value, path) => StaffApiRoutes.PositiveOrNullValue(value, path)),
+                    ExpiresAt: fields.NullableTimestamp(F.ExpiresAt),
+                })
+                return this.CampaignView(campaignId)
+            }),
+            this.Get(P.Audit, async () => ({ [StaffApiRoutes.F.Entries]: (await this.audit.Recent(StaffApiRoutes.AuditLimit)).map(e => StaffViews.Audit(e)) })),
+        ]
+    }
+
+    private async CampaignView(campaignId: string): Promise<Record<string, unknown>>
+    {
+        const campaign = await this.ledger.Campaign(campaignId)
+        if (campaign === null)
+        {
+            throw new StaffProblem(StaffErrorCode.UnknownCampaign)
+        }
+        return StaffViews.Campaign(campaign, await this.ledger.CodesOf(campaignId))
+    }
+
+    private Get(pattern: string, answer: (ctx: RequestContext) => Promise<unknown>): RouteDefinition
+    {
+        return {
+            Method: HttpMethod.Get,
+            Pattern: pattern,
+            Auth: RouteAuth.Session,
+            AppRole: this.staffRole,
+            Handler: async ctx => ctx.WriteJson(StaffApiRoutes.StatusOk, await answer(ctx)),
+        }
+    }
+
+    private Post(pattern: string, answer: (ctx: RequestContext, body: unknown) => Promise<unknown>): RouteDefinition
+    {
+        return {
+            Method: HttpMethod.Post,
+            Pattern: pattern,
+            Auth: RouteAuth.Session,
+            AppRole: this.staffRole,
+            BodyLimit: StaffApiRoutes.BodyLimit,
+            Handler: async ctx => ctx.WriteJson(StaffApiRoutes.StatusOk, await answer(ctx, (await ctx.ReadJson()) ?? {})),
+        }
+    }
+
+    /** A change to one client, answered with the client's detail. */
+    private ClientPost(pattern: string, change: (clientId: string, body: unknown, ctx: RequestContext) => Promise<void>): RouteDefinition
+    {
+        return this.Post(pattern, async (ctx, body) =>
+        {
+            const clientId = ctx.Param(StaffApiRoutes.ClientIdParam)
+            await change(clientId, body, ctx)
+            return StaffViews.Detail(await this.ledger.Detail(clientId))
+        })
+    }
+
+    private static PositiveOrNullValue(value: unknown, path: string): number | null
+    {
+        if (value === null)
+        {
+            return null
+        }
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
+        {
+            throw new BadRequestProblem(path + StaffApiRoutes.PositiveOrNull)
+        }
+        return value
+    }
+}

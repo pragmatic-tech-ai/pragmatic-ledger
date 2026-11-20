@@ -1,0 +1,11 @@
+{
+  "error": {
+    "type": "request_error",
+    "code": "not_found",
+    "detail": "Entity sub_01hv8x29kz0t586xy6zn1a62ny not found LEAKY-DETAIL",
+    "documentation_url": "https://developer.paddle.com/v1/errors/shared/not_found"
+  },
+  "meta": {
+    "request_id": "0b7a1f5c-8e2d-4c3b-9a1f-6d5e4c3b2a10"
+  }
+}

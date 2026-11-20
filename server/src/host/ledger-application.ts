@@ -1,0 +1,140 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { AppHost, AppHostConfig, AuditTrail, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SqlAuditRepository, SqlSessionRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { PaddleApiKey, PaddleClient, PaddleWebhookSignature } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
+import type { IPaddleHttp } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
+import { CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import type { IHttpClient } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
+import { LedgerApiLink, LedgerApiRoutes } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
+import { PgSession, SqlOidcFlowStateStore } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
+import { PostgresPoolFactory } from '@pragmatic-tech-ai/pragmatic-realm-custom'
+import type { ISqlSession } from '@pragmatic-tech-ai/todl'
+import { CentralLoginTokenVerifier } from '../auth/central-login-token-verifier.js'
+import { LedgerComponent } from '../config/ledger-component.js'
+import type { LedgerSettings } from '../config/ledger-settings.js'
+import { LedgerApiService } from '../ledger/ledger-api-service.js'
+import { LedgerService } from '../ledger/ledger-service.js'
+import { EntitlementDispatcher } from '../outbox/entitlement-dispatcher.js'
+import { PaddleBilling } from '../paddle/paddle-billing.js'
+import { PaddleWebhookEndpoint } from '../paddle/paddle-webhook-endpoint.js'
+import { SqlLedgerStore } from '../store/sql-ledger-store.js'
+import { StaffApiRoutes } from '../staff/staff-api-routes.js'
+import { RealmClientProvider } from './realm-client-provider.js'
+
+/** What tests (and only tests) swap: the database session and the HTTP seams of the realm, the central login and
+ *  Paddle. Production composes each from the settings. */
+export interface LedgerSeams
+{
+    Session?: ISqlSession
+    RealmHttp?: IHttpClient
+    CentralHttp?: IHttpClient
+    PaddleHttp?: IPaddleHttp
+    /** Where the staff UI bundle is; default `ui/dist` of this repository (beside `server/` in the image too). */
+    BundleRoot?: string
+    DispatchIntervalMs?: number
+}
+
+/**
+ * The composition root: the ledger's database (its own Postgres, the URL from a secret file), its store, the
+ * session, audit and sign-in flow stores of the host, the entitlement outbox, Paddle, the central-login verifier,
+ * and two AppHosts: the mesh listener (staff UI and its API, staff sign-in, the ledger internal API) and the public
+ * webhook listener (Paddle's webhook alone).
+ */
+export class LedgerApplication
+{
+    public static readonly SessionCookieName = 'ledger_session'
+    public static readonly SessionTtlMs = 8 * 60 * 60 * 1000
+    private static readonly CallbackPath = '/auth/oidc/callback'
+    private static readonly DiscoverySuffix = '/.well-known/openid-configuration'
+    private static readonly TrailingSlash = /\/+$/
+    private static readonly HttpsProtocol = 'https:'
+    private static readonly Utf8 = 'utf8'
+    private static readonly DefaultBundle = '../../../ui/dist'
+    private static readonly IndexFile = 'index.html'
+    private static readonly MissingBundle = 'the staff UI bundle is missing: '
+    private static readonly LogPrefix = '[ledger]'
+
+    private constructor(
+        public readonly Main: AppHost,
+        public readonly Webhooks: AppHost,
+        public readonly Ledger: LedgerService,
+        public readonly Store: SqlLedgerStore,
+        public readonly Dispatcher: EntitlementDispatcher,
+        private readonly session: ISqlSession,
+        private readonly settings: LedgerSettings,
+        private readonly dispatchIntervalMs: number | undefined)
+    {
+    }
+
+    public static async Compose(settings: LedgerSettings, seams: LedgerSeams = {}): Promise<LedgerApplication>
+    {
+        const A = LedgerApplication
+        const session = seams.Session ?? new PgSession(await new PostgresPoolFactory({ UrlFile: settings.DatabaseUrlFile, ApplicationName: LedgerComponent.Name }).Create())
+        const store = await SqlLedgerStore.Open(session)
+        const sessions = new SessionStore(await SqlSessionRepository.Open(session), new SessionPolicy(A.SessionTtlMs))
+        const auditRepository = await SqlAuditRepository.Open(session)
+        const flows = await SqlOidcFlowStateStore.Open(session)
+
+        const sender = new EntitlementSender(settings.PlatformAdminUrl, InternalApiCredential.FromFile(settings.EntitlementsSecretFile, EntitlementsLink.CredentialLabel))
+        const dispatcher = new EntitlementDispatcher(store, sender)
+        const ledger = new LedgerService(store, dispatcher)
+        await ledger.Seed()
+
+        const paddle = new PaddleClient(settings.PaddleApiUrl, await PaddleApiKey.FromFile(settings.PaddleApiKeyFile), seams.PaddleHttp)
+        const signature = await PaddleWebhookSignature.FromFile(settings.PaddleWebhookSecretFile, settings.WebhookToleranceSeconds)
+        const verifier = new CentralLoginTokenVerifier({ Issuer: settings.CentralIssuer, Audience: settings.CentralAudience, Http: seams.CentralHttp })
+        const customers = new CustomerCallAuthenticator(LedgerApiLink.CredentialFromFile(settings.LedgerApiSecretFile), verifier)
+
+        const publicUrl = settings.PublicUrl
+        const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }))
+        const realm = new RealmClientProvider({
+            Issuer: settings.RealmIssuer,
+            DiscoveryUrl: settings.RealmDiscoveryUrl ?? settings.RealmIssuer.replace(A.TrailingSlash, '') + A.DiscoverySuffix,
+            ClientId: settings.RealmClientId,
+            ClientSecret: readFileSync(settings.RealmClientSecretFile, A.Utf8).trim(),
+            RedirectUri: new URL(A.CallbackPath, publicUrl).toString(),
+            Application: LedgerComponent.Name,
+            Http: seams.RealmHttp,
+        })
+
+        const routes = new RouteTable()
+        new OidcLoginEndpoint(new OidcRelyingParty(flows), realm, gate).Register(routes)
+        new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole).MountOn(routes)
+        new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers).MountOn(routes)
+        const problems = new ProblemMapper(err => console.error(A.LogPrefix, err))
+        const main = new AppHost(
+            new AppHostConfig({ AllowedHosts: [publicUrl.hostname, ...settings.AllowedHosts], TrustedProxy: settings.TrustedProxy }),
+            { Routes: routes, Sessions: gate, Audit: new AuditTrail(auditRepository), Bundle: MuralBundle.Load(A.BundleRoot(seams.BundleRoot)), Problems: problems })
+
+        const hooks = new PaddleWebhookEndpoint(signature, ledger).MountOn(new RouteTable())
+        const webhooks = new AppHost(new AppHostConfig({ AllowedHosts: settings.WebhookHosts, TrustedProxy: settings.TrustedProxy }), { Routes: hooks, Problems: problems })
+        return new LedgerApplication(main, webhooks, ledger, store, dispatcher, session, settings, seams.DispatchIntervalMs)
+    }
+
+    /** Listens on both ports and starts the outbox. */
+    public async Start(): Promise<void>
+    {
+        await this.Main.Listen(this.settings.Port, this.settings.Bind)
+        await this.Webhooks.Listen(this.settings.WebhookPort, this.settings.Bind)
+        this.Dispatcher.Start(this.dispatchIntervalMs)
+    }
+
+    public async Stop(): Promise<void>
+    {
+        await this.Dispatcher.Stop()
+        await this.Webhooks.Close()
+        await this.Main.Close()
+        await this.session.Dispose?.()
+    }
+
+    private static BundleRoot(root: string | undefined): string
+    {
+        const path = root ?? fileURLToPath(new URL(LedgerApplication.DefaultBundle, import.meta.url))
+        if (!existsSync(join(path, LedgerApplication.IndexFile)))
+        {
+            throw new Error(LedgerApplication.MissingBundle + path)
+        }
+        return path
+    }
+}

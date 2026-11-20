@@ -1,0 +1,36 @@
+{
+  "name": "@pragmatic-tech-ai/pragmatic-ledger-server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "The clients ledger server: domain, Postgres store, staff API, the ledger internal API, the Paddle webhook, the entitlement outbox and the composition root.",
+  "bin": {
+    "pragmatic-ledgerd": "dist/bin/pragmatic-ledgerd.js",
+    "pragmatic-ledger-component": "dist/bin/pragmatic-ledger-component.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "tsx --test \"src/**/tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@pragmatic-tech-ai/pragmatic-app-host": "0.9.0",
+    "@pragmatic-tech-ai/pragmatic-commerce-paddle": "0.1.0",
+    "@pragmatic-tech-ai/pragmatic-component": "0.9.0",
+    "@pragmatic-tech-ai/pragmatic-entitlements-contract": "0.9.0",
+    "@pragmatic-tech-ai/pragmatic-identity": "0.9.0",
+    "@pragmatic-tech-ai/pragmatic-identity-source-oidc": "0.9.0",
+    "@pragmatic-tech-ai/pragmatic-ledger-contract": "0.9.0",
+    "@pragmatic-tech-ai/pragmatic-realm-adapters": "0.9.0",
+    "@pragmatic-tech-ai/pragmatic-realm-custom": "0.9.0",
+    "@pragmatic-tech-ai/todl": "0.66.2",
+    "@pragmatic-tech-ai/todl-runtime": "0.7.0",
+    "jose": "^6.0.0",
+    "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.0",
+    "pg-mem": "^3.0.14"
+  }
+}

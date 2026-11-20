@@ -1,0 +1,151 @@
+import { PeoplePageViewModel, PeopleRowViewModel } from "./people-page-view-model.js";
+import { ColumnDefinition, DataTemplate, Grid, GridLength, Orientation, StackPanel, TextBlock, TextWrapping } from "@pragmatic-tech-ai/mural/basic";
+import { Button, ButtonVariant } from "@pragmatic-tech-ai/mural/framework/buttons/button.js";
+import { ListBox } from "@pragmatic-tech-ai/mural/framework/list/list-box.js";
+import { ScrollViewer } from "@pragmatic-tech-ai/mural/framework/surfaces/scroll-viewer.js";
+import { DataContextBinding, DynamicResource, HorizontalAlignment, ResourceDictionary, Thickness, ToVisibility, VerticalAlignment } from "@pragmatic-tech-ai/mural/runtime";
+
+
+const _gate_PeopleResources = Symbol("PeopleResources.ctor");
+export class PeopleResources extends ResourceDictionary {
+    constructor(_g) {
+        super();
+        if (_g !== _gate_PeopleResources) {
+            throw new Error("PeopleResources is private — use PeopleResources.Clone()");
+        }
+    }
+    static Clone() {
+        const t = new PeopleResources(_gate_PeopleResources);
+        const _tmpl0 = new DataTemplate((_data) => {
+            const _scrollViewer1 = new ScrollViewer();
+            _scrollViewer1.set_property_value(ScrollViewer.HorizontalScrollEnabledKey, false);
+            const _stackPanel2 = new StackPanel();
+            _stackPanel2.set_property_value(StackPanel.OrientationKey, Orientation.Vertical);
+            _stackPanel2.set_property_value(StackPanel.MarginKey, new Thickness(24, 20, 24, 20));
+            const _textBlock3 = new TextBlock();
+            _textBlock3.set_property_value(TextBlock.TextKey, "People");
+            _textBlock3.set_property_value(TextBlock.StyleKey, DynamicResource(_textBlock3, "H3"));
+            _textBlock3.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock3, "Fg0"));
+            _stackPanel2.AddChild(_textBlock3);
+            const _textBlock4 = new TextBlock();
+            _textBlock4.set_property_value(TextBlock.TextKey, "Everyone recorded against a client.");
+            _textBlock4.set_property_value(TextBlock.StyleKey, DynamicResource(_textBlock4, "Body"));
+            _textBlock4.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock4, "Fg2"));
+            _textBlock4.set_property_value(TextBlock.MarginKey, new Thickness(0, 4, 0, 16));
+            _stackPanel2.AddChild(_textBlock4);
+            const _textBlock5 = new TextBlock();
+            _textBlock5.set_property_value(TextBlock.TextKey, "Loading people...");
+            _textBlock5.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock5, "Fg2"));
+            _textBlock5.set_property_value(TextBlock.VisibilityKey, DataContextBinding(_textBlock5, "IsLoading", ToVisibility));
+            _stackPanel2.AddChild(_textBlock5);
+            const _textBlock6 = new TextBlock();
+            _textBlock6.set_property_value(TextBlock.TextKey, "No people yet.");
+            _textBlock6.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock6, "Fg2"));
+            _textBlock6.set_property_value(TextBlock.VisibilityKey, DataContextBinding(_textBlock6, "IsEmpty", ToVisibility));
+            _stackPanel2.AddChild(_textBlock6);
+            const _textBlock7 = new TextBlock();
+            _textBlock7.set_property_value(TextBlock.TextKey, DataContextBinding(_textBlock7, "ErrorText"));
+            _textBlock7.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock7, "StateDangerInk"));
+            _textBlock7.set_property_value(TextBlock.TextWrappingKey, TextWrapping.Wrap);
+            _textBlock7.set_property_value(TextBlock.VisibilityKey, DataContextBinding(_textBlock7, "IsError", ToVisibility));
+            _stackPanel2.AddChild(_textBlock7);
+            const _stackPanel8 = new StackPanel();
+            _stackPanel8.set_property_value(StackPanel.OrientationKey, Orientation.Vertical);
+            _stackPanel8.set_property_value(StackPanel.VisibilityKey, DataContextBinding(_stackPanel8, "IsPopulated", ToVisibility));
+            const _grid9 = new Grid();
+            _grid9.set_property_value(Grid.StyleKey, DynamicResource(_grid9, "LedgerColumns"));
+            const _columnDefinition10 = new ColumnDefinition();
+            _columnDefinition10.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid9.ColumnDefinitions.Add(_columnDefinition10);
+            const _columnDefinition11 = new ColumnDefinition();
+            _columnDefinition11.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid9.ColumnDefinitions.Add(_columnDefinition11);
+            const _columnDefinition12 = new ColumnDefinition();
+            _columnDefinition12.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid9.ColumnDefinitions.Add(_columnDefinition12);
+            const _columnDefinition13 = new ColumnDefinition();
+            _columnDefinition13.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid9.ColumnDefinitions.Add(_columnDefinition13);
+            const _textBlock14 = new TextBlock();
+            _textBlock14.set_property_value(Grid.ColumnKey, 0);
+            _textBlock14.set_property_value(TextBlock.TextKey, "Name");
+            _textBlock14.set_property_value(TextBlock.StyleKey, DynamicResource(_textBlock14, "LedgerHeader"));
+            _grid9.AddChild(_textBlock14);
+            const _textBlock15 = new TextBlock();
+            _textBlock15.set_property_value(Grid.ColumnKey, 1);
+            _textBlock15.set_property_value(TextBlock.TextKey, "Email");
+            _textBlock15.set_property_value(TextBlock.StyleKey, DynamicResource(_textBlock15, "LedgerHeader"));
+            _grid9.AddChild(_textBlock15);
+            const _textBlock16 = new TextBlock();
+            _textBlock16.set_property_value(Grid.ColumnKey, 2);
+            _textBlock16.set_property_value(TextBlock.TextKey, "Role");
+            _textBlock16.set_property_value(TextBlock.StyleKey, DynamicResource(_textBlock16, "LedgerHeader"));
+            _grid9.AddChild(_textBlock16);
+            const _textBlock17 = new TextBlock();
+            _textBlock17.set_property_value(Grid.ColumnKey, 3);
+            _textBlock17.set_property_value(TextBlock.TextKey, "Client");
+            _textBlock17.set_property_value(TextBlock.StyleKey, DynamicResource(_textBlock17, "LedgerLinkHeader"));
+            _grid9.AddChild(_textBlock17);
+            _stackPanel8.AddChild(_grid9);
+            const _listBox18 = new ListBox();
+            _listBox18.set_property_value(ListBox.StyleKey, DynamicResource(_listBox18, "LedgerTableList"));
+            _listBox18.set_property_value(ListBox.HorizontalAlignmentKey, HorizontalAlignment.Stretch);
+            _listBox18.set_property_value(ListBox.ItemsSourceKey, DataContextBinding(_listBox18, "Rows"));
+            _listBox18.set_property_value(ListBox.ItemTemplateKey, DynamicResource(_listBox18, "PeopleRowTemplate"));
+            _stackPanel8.AddChild(_listBox18);
+            _stackPanel2.AddChild(_stackPanel8);
+            _scrollViewer1.Content = _stackPanel2;
+            return _scrollViewer1;
+        }, PeoplePageViewModel);
+        t.Set(PeoplePageViewModel, _tmpl0);
+        const _tmpl19 = new DataTemplate((_data) => {
+            const _grid20 = new Grid();
+            _grid20.set_property_value(Grid.StyleKey, DynamicResource(_grid20, "LedgerColumns"));
+            const _columnDefinition21 = new ColumnDefinition();
+            _columnDefinition21.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid20.ColumnDefinitions.Add(_columnDefinition21);
+            const _columnDefinition22 = new ColumnDefinition();
+            _columnDefinition22.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid20.ColumnDefinitions.Add(_columnDefinition22);
+            const _columnDefinition23 = new ColumnDefinition();
+            _columnDefinition23.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid20.ColumnDefinitions.Add(_columnDefinition23);
+            const _columnDefinition24 = new ColumnDefinition();
+            _columnDefinition24.set_property_value(ColumnDefinition.WidthKey, GridLength.Star);
+            _grid20.ColumnDefinitions.Add(_columnDefinition24);
+            const _textBlock25 = new TextBlock();
+            _textBlock25.set_property_value(Grid.ColumnKey, 0);
+            _textBlock25.set_property_value(TextBlock.TextKey, DataContextBinding(_textBlock25, "Name"));
+            _textBlock25.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock25, "Fg0"));
+            _textBlock25.set_property_value(TextBlock.VerticalAlignmentKey, VerticalAlignment.Center);
+            _grid20.AddChild(_textBlock25);
+            const _textBlock26 = new TextBlock();
+            _textBlock26.set_property_value(Grid.ColumnKey, 1);
+            _textBlock26.set_property_value(TextBlock.TextKey, DataContextBinding(_textBlock26, "Email"));
+            _textBlock26.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock26, "Fg1"));
+            _textBlock26.set_property_value(TextBlock.VerticalAlignmentKey, VerticalAlignment.Center);
+            _grid20.AddChild(_textBlock26);
+            const _textBlock27 = new TextBlock();
+            _textBlock27.set_property_value(Grid.ColumnKey, 2);
+            _textBlock27.set_property_value(TextBlock.TextKey, DataContextBinding(_textBlock27, "Role"));
+            _textBlock27.set_property_value(TextBlock.ForegroundKey, DynamicResource(_textBlock27, "Fg1"));
+            _textBlock27.set_property_value(TextBlock.VerticalAlignmentKey, VerticalAlignment.Center);
+            _grid20.AddChild(_textBlock27);
+            const _button28 = new Button();
+            _button28.set_property_value(Grid.ColumnKey, 3);
+            _button28.set_property_value(Button.VariantKey, ButtonVariant.Ghost);
+            _button28.set_property_value(Button.CommandKey, DataContextBinding(_button28, "OpenCommand"));
+            _button28.set_property_value(Button.HorizontalAlignmentKey, HorizontalAlignment.Left);
+            const _textBlock29 = new TextBlock();
+            _textBlock29.set_property_value(TextBlock.TextKey, DataContextBinding(_textBlock29, "ClientName"));
+            _textBlock29.set_property_value(TextBlock.StyleKey, DynamicResource(_textBlock29, "UiLabel"));
+            _button28.Content = _textBlock29;
+            _grid20.AddChild(_button28);
+            return _grid20;
+        }, PeopleRowViewModel);
+        t.Set("PeopleRowTemplate", _tmpl19);
+        return t;
+    }
+    get PeopleRowTemplate() { return this.Resolve("PeopleRowTemplate"); }
+    set PeopleRowTemplate(v) { this.Set("PeopleRowTemplate", v); }
+}

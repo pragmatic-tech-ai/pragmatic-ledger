@@ -1,0 +1,36 @@
+{
+  "name": "pragmatic-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "The clients ledger: the commercial record (clients of either kind, people, plans, entitlements, campaigns, payment references), Paddle billing, entitlement statements to the platform admin console, and its staff UI.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/pragmatic-tech-ai/pragmatic-ledger.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/pragmatic-commerce-paddle",
+    "server",
+    "ui"
+  ],
+  "overrides": {
+    "@pragmatic-tech-ai/mural": "0.67.1",
+    "@pragmatic-tech-ai/todl-runtime": "0.7.0"
+  },
+  "scripts": {
+    "build": "npm run build -w packages/pragmatic-commerce-paddle && npm run build -w server && npm run build -w ui",
+    "test": "npm test -w packages/pragmatic-commerce-paddle && npm test -w server && npm test -w ui && npm run test:repo",
+    "test:repo": "tsx --test \"tests/*.test.ts\"",
+    "typecheck": "npm run typecheck --workspaces",
+    "component:digest": "node server/dist/bin/pragmatic-ledger-component.js digest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.0"
+  }
+}

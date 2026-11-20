@@ -1,0 +1,47 @@
+{
+  "event_id": "evt_01hxk1qy3n9tm7yq8n4m0p4ypc",
+  "event_type": "subscription.canceled",
+  "occurred_at": "2024-05-12T10:18:52.127358Z",
+  "notification_id": "ntf_01hxk1qy6c9gy5zj7k1n7mzyjq",
+  "data": {
+    "id": "sub_01hv8x29kz0t586xy6zn1a62ny",
+    "status": "canceled",
+    "customer_id": "ctm_01hv6y1jedq4p1n0yqn5ba3ky4",
+    "address_id": "add_01hv8gq3318ktkfengj2r75gfx",
+    "business_id": null,
+    "currency_code": "USD",
+    "created_at": "2024-04-12T10:18:48.831Z",
+    "updated_at": "2024-05-12T10:18:51.991Z",
+    "started_at": "2024-04-12T10:18:47.635628Z",
+    "first_billed_at": "2024-04-12T10:18:47.635628Z",
+    "next_billed_at": null,
+    "paused_at": null,
+    "canceled_at": "2024-05-12T10:18:47.635628Z",
+    "collection_mode": "automatic",
+    "billing_details": null,
+    "current_billing_period": null,
+    "billing_cycle": {
+      "frequency": 1,
+      "interval": "month"
+    },
+    "scheduled_change": null,
+    "items": [
+      {
+        "status": "inactive",
+        "quantity": 1,
+        "recurring": true,
+        "price": {
+          "id": "pri_01gsz8x8sawmvhz1pv30nge1ke",
+          "product_id": "pro_01gsz4t5hdjse780zja8vvr7jg",
+          "status": "active"
+        }
+      }
+    ],
+    "custom_data": {
+      "pragmatic_client_id": "acme",
+      "pragmatic_plan_id": "team"
+    },
+    "discount": null,
+    "import_meta": null
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "event_id": "evt_01hv8x2dqfgcm2xy7q4ry1k2gv",
+  "event_type": "transaction.completed",
+  "occurred_at": "2024-04-12T10:18:52.531034Z",
+  "notification_id": "ntf_01hv8x2dtm4gzrp4npn2fz5bxz",
+  "data": {
+    "id": "txn_01hv8wptq8987qeep44cyrewp9",
+    "status": "completed",
+    "customer_id": "ctm_01hv6y1jedq4p1n0yqn5ba3ky4",
+    "address_id": "add_01hv8gq3318ktkfengj2r75gfx",
+    "business_id": null,
+    "custom_data": {
+      "pragmatic_client_id": "acme",
+      "pragmatic_plan_id": "team"
+    },
+    "origin": "web",
+    "collection_mode": "automatic",
+    "subscription_id": "sub_01hv8x29kz0t586xy6zn1a62ny",
+    "invoice_id": "inv_01hv8x2b3mh3dsmknzne3dz0ky",
+    "invoice_number": "325-10566",
+    "billing_details": null,
+    "billing_period": {
+      "starts_at": "2024-04-12T10:18:47.635628Z",
+      "ends_at": "2024-05-12T10:18:47.635628Z"
+    },
+    "currency_code": "USD",
+    "discount_id": null,
+    "created_at": "2024-04-12T10:12:33.2014Z",
+    "updated_at": "2024-04-12T10:18:52.002Z",
+    "billed_at": "2024-04-12T10:18:47.635628Z",
+    "items": [
+      {
+        "price": {
+          "id": "pri_01gsz8x8sawmvhz1pv30nge1ke",
+          "product_id": "pro_01gsz4t5hdjse780zja8vvr7jg"
+        },
+        "quantity": 1,
+        "proration": null
+      }
+    ],
+    "checkout": {
+      "url": "https://example.pragmatic-tech.ai/checkout?_ptxn=txn_01hv8wptq8987qeep44cyrewp9"
+    }
+  }
+}

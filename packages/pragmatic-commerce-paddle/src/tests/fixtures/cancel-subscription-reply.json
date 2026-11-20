@@ -1,0 +1,57 @@
+{
+  "data": {
+    "id": "sub_01hv8x29kz0t586xy6zn1a62ny",
+    "status": "active",
+    "customer_id": "ctm_01hv6y1jedq4p1n0yqn5ba3ky4",
+    "address_id": "add_01hv8gq3318ktkfengj2r75gfx",
+    "business_id": null,
+    "currency_code": "USD",
+    "created_at": "2024-04-12T10:18:48.831Z",
+    "updated_at": "2024-04-12T10:51:12.531Z",
+    "started_at": "2024-04-12T10:18:47.635628Z",
+    "first_billed_at": "2024-04-12T10:18:47.635628Z",
+    "next_billed_at": null,
+    "paused_at": null,
+    "canceled_at": null,
+    "collection_mode": "automatic",
+    "billing_details": null,
+    "current_billing_period": {
+      "starts_at": "2024-04-12T10:18:47.635628Z",
+      "ends_at": "2024-05-12T10:18:47.635628Z"
+    },
+    "billing_cycle": {
+      "frequency": 1,
+      "interval": "month"
+    },
+    "scheduled_change": {
+      "action": "cancel",
+      "effective_at": "2024-05-12T10:18:47.635628Z",
+      "resume_at": null
+    },
+    "items": [
+      {
+        "status": "active",
+        "quantity": 1,
+        "recurring": true,
+        "price": {
+          "id": "pri_01gsz8x8sawmvhz1pv30nge1ke",
+          "product_id": "pro_01gsz4t5hdjse780zja8vvr7jg",
+          "status": "active"
+        }
+      }
+    ],
+    "custom_data": {
+      "pragmatic_client_id": "acme",
+      "pragmatic_plan_id": "team"
+    },
+    "management_urls": {
+      "update_payment_method": "https://buyer-portal.paddle.com/subscriptions/sub_01hv8x29kz0t586xy6zn1a62ny/update-payment-method",
+      "cancel": "https://buyer-portal.paddle.com/subscriptions/sub_01hv8x29kz0t586xy6zn1a62ny/cancel"
+    },
+    "discount": null,
+    "import_meta": null
+  },
+  "meta": {
+    "request_id": "2a7d3f3e-9b2c-4d11-8f5e-1c0b9a8e7d66"
+  }
+}

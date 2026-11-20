@@ -1,0 +1,27 @@
+{
+  "name": "@pragmatic-tech-ai/pragmatic-commerce-paddle",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "description": "Paddle Billing for the clients ledger: API client (transactions for Paddle.js checkout, subscriptions, products), webhook signature checks, event parsing, subscription status to subscription and entitlement state.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "pragmatic-paddle-smoke": "dist/bin/paddle-smoke.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "tsx --test \"src/**/tests/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@pragmatic-tech-ai/pragmatic-ledger-contract": "0.9.0"
+  }
+}
