@@ -101,6 +101,14 @@ describe('Paddle webhook (its own listener)', () =>
         assert.equal(detail.Entitlement?.State, EntitlementState.Active)
     })
 
+    it('a signed simulated event (ntfsimevt_ id) is accepted', async () =>
+    {
+        const body = Webhook.Subscription('ntfsimevt_01hv8x2acma2gz3he5gxv1fxhz', 'subscription.created', 'active', '2026-11-20T10:05:00.000Z')
+        const answer = await Post(body, Webhook.Sign(body))
+        assert.equal(answer.Status, 200)
+        assert.equal(answer.Json.Outcome, 'applied')
+    })
+
     it('refuses an unsigned, a wrongly signed, a tampered and a stale delivery', async () =>
     {
         const body = Webhook.Subscription('evt_01hv8x2acma2gz3he5gxv1fxhz', 'subscription.created', 'active', '2026-11-20T10:05:00.000Z')

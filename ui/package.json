@@ -1,6 +1,6 @@
 {
   "name": "@pragmatic-tech-ai/pragmatic-ledger-ui",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -13,7 +13,7 @@
   },
   "devDependencies": {
     "@pragmatic-tech-ai/mural": "0.67.2",
-    "@pragmatic-tech-ai/pragmatic-app-shell": "0.12.0",
+    "@pragmatic-tech-ai/pragmatic-app-shell": "0.16.1",
     "@pragmatic-tech-ai/todl-runtime": "0.7.0",
     "vite": "^8.0.0"
   }

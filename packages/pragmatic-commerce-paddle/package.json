@@ -22,6 +22,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@pragmatic-tech-ai/pragmatic-ledger-contract": "0.12.0"
+    "@pragmatic-tech-ai/pragmatic-ledger-contract": "0.16.1"
   }
 }
