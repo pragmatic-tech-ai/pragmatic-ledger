@@ -33,6 +33,12 @@ The container listens on 8080 (mesh: staff UI, staff API, ledger internal API) a
 only). Its settings are the component descriptor's (`node server/dist/bin/pragmatic-ledger-component.js emit --out
 <file>`; in the image at `/pragmatic/component.json`); secrets are mounted files.
 
+Staff sign-out ends the realm's single sign-on session too (RP-initiated logout): the sign-in's tokens are sealed
+beside the session under the session token key (`PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE`, at least 32 bytes), and
+`/api/logout` sends the browser to the realm's end-session endpoint with the ID token as `id_token_hint`, the client id
+and `<public URL>/signed-out` as `post_logout_redirect_uri`, which must be registered for the ledger's client at the
+realm. `/signed-out` shows the sign-in page instead of signing straight back in.
+
 Releases: push a `vX.Y.Z` tag matching `package.json`; GitHub Actions publishes
 `ghcr.io/pragmatic-tech-ai/pragmatic-ledger` for linux/amd64 and linux/arm64.
 

@@ -145,6 +145,14 @@ describe('LedgerBoot', () =>
         assert.equal(LedgerShellConfig.Config.Paths.OidcBegin, '/auth/oidc/begin')
     })
 
+    it('names the signed-out page the realm returns a signed-out browser to, where sign-in is shown instead of a redirect', () =>
+    {
+        assert.equal(LedgerShellConfig.Config.Paths.SignedOut, '/signed-out')
+        assert.equal(LedgerShellConfig.Config.Paths.Logout, '/api/logout')
+        assert.equal(LedgerShellConfig.Config.IsSignedOutPage('/signed-out'), true)
+        assert.equal(LedgerShellConfig.Config.IsSignedOutPage('/'), false)
+    })
+
     it('hides Change password: staff sign in by OIDC only and the ledger offers no own-password change', () =>
     {
         assert.equal(LedgerShellConfig.Config.ChangesPassword, false)

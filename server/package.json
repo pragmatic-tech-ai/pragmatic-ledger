@@ -1,6 +1,6 @@
 {
   "name": "@pragmatic-tech-ai/pragmatic-ledger-server",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -15,18 +15,18 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@pragmatic-tech-ai/pragmatic-app-host": "0.16.1",
+    "@pragmatic-tech-ai/pragmatic-app-host": "0.17.7",
     "@pragmatic-tech-ai/pragmatic-commerce-paddle": "0.1.0",
-    "@pragmatic-tech-ai/pragmatic-component": "0.16.1",
-    "@pragmatic-tech-ai/pragmatic-entitlements-contract": "0.16.1",
-    "@pragmatic-tech-ai/pragmatic-identity": "0.16.1",
-    "@pragmatic-tech-ai/pragmatic-identity-source-oidc": "0.16.1",
-    "@pragmatic-tech-ai/pragmatic-identity-source-pragmatic": "0.16.1",
-    "@pragmatic-tech-ai/pragmatic-ledger-contract": "0.16.1",
-    "@pragmatic-tech-ai/pragmatic-realm-adapters": "0.16.1",
-    "@pragmatic-tech-ai/pragmatic-realm-custom": "0.16.1",
-    "@pragmatic-tech-ai/todl": "0.66.3",
-    "@pragmatic-tech-ai/todl-runtime": "0.7.0",
+    "@pragmatic-tech-ai/pragmatic-component": "0.17.7",
+    "@pragmatic-tech-ai/pragmatic-entitlements-contract": "0.17.7",
+    "@pragmatic-tech-ai/pragmatic-identity": "0.17.7",
+    "@pragmatic-tech-ai/pragmatic-identity-source-oidc": "0.17.7",
+    "@pragmatic-tech-ai/pragmatic-identity-source-pragmatic": "0.17.7",
+    "@pragmatic-tech-ai/pragmatic-ledger-contract": "0.17.7",
+    "@pragmatic-tech-ai/pragmatic-realm-adapters": "0.17.7",
+    "@pragmatic-tech-ai/pragmatic-realm-custom": "0.17.7",
+    "@pragmatic-tech-ai/todl": "0.66.5",
+    "@pragmatic-tech-ai/todl-runtime": "0.7.1",
     "pg": "^8.13.0"
   },
   "devDependencies": {

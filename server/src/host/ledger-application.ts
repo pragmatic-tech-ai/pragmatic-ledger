@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AppHost, AppHostConfig, AuditTrail, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SqlAuditRepository, SqlSessionRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { AppHost, AppHostConfig, AuditTrail, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SessionTokenRetention, SessionTokenVault, SqlAuditRepository, SqlSessionRepository, SqlSessionTokenRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { PaddleApiKey, PaddleClient, PaddleWebhookSignature } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import type { IPaddleHttp } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import { CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
@@ -41,11 +41,21 @@ export interface LedgerSeams
  * session, audit and sign-in flow stores of the host, the entitlement outbox, Paddle, the central-login verifier,
  * and two AppHosts: the mesh listener (staff UI and its API, staff sign-in, the ledger internal API) and the public
  * webhook listener (Paddle's webhook alone).
+ *
+ * Staff sign-out ends the realm's single sign-on session too (OpenID Connect RP-Initiated Logout, app-host's
+ * OidcSignOut): the sign-in's tokens are sealed beside the session (SessionTokenRetention, under the session token
+ * key), so `/api/logout` answers the realm's end-session endpoint with the ID token as `id_token_hint`, the client id
+ * and SignedOutPath as `post_logout_redirect_uri`. Ending only the ledger session would not sign anyone out: the next
+ * page load would go to the realm, whose live SSO session signs them straight back in. The tokens are kept for the
+ * hint only: a staff session keeps the ledger's own lifetime (SessionTtlMs), not the ID token's.
  */
 export class LedgerApplication
 {
     public static readonly SessionCookieName = 'ledger_session'
     public static readonly SessionTtlMs = 8 * 60 * 60 * 1000
+    /** Where the realm returns a signed-out browser (registered as the client's post-logout redirect URI); the staff
+     *  UI shows its sign-in page there instead of going straight back to the realm. */
+    public static readonly SignedOutPath = '/signed-out'
     private static readonly CallbackPath = '/auth/oidc/callback'
     private static readonly DiscoverySuffix = '/.well-known/openid-configuration'
     private static readonly TrailingSlash = /\/+$/
@@ -89,7 +99,6 @@ export class LedgerApplication
         const customers = new CustomerCallAuthenticator(LedgerApiLink.CredentialFromFile(settings.LedgerApiSecretFile), verifier)
 
         const publicUrl = settings.PublicUrl
-        const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }))
         const realm = new RealmClientProvider({
             Issuer: settings.RealmIssuer,
             DiscoveryUrl: settings.RealmDiscoveryUrl ?? settings.RealmIssuer.replace(A.TrailingSlash, '') + A.DiscoverySuffix,
@@ -100,8 +109,18 @@ export class LedgerApplication
             Http: seams.RealmHttp,
         })
 
+        const relyingParty = new OidcRelyingParty(flows, { CaBundleFile: settings.OidcCaBundleFile })
+        const retention = new SessionTokenRetention({
+            Vault: SessionTokenVault.FromSecret(readFileSync(settings.SessionTokenKeyFile, A.Utf8).trim()),
+            Repository: await SqlSessionTokenRepository.Open(session),
+            RelyingParty: relyingParty,
+            Clients: realm,
+            EndWithIdToken: false,
+        })
+        const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }), retention)
+
         const routes = new RouteTable()
-        new OidcLoginEndpoint(new OidcRelyingParty(flows, { CaBundleFile: settings.OidcCaBundleFile }), realm, gate).Register(routes)
+        new OidcLoginEndpoint(relyingParty, realm, gate, { PostLogoutRedirectUri: new URL(A.SignedOutPath, publicUrl).toString() }).Register(routes)
         new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole, settings.CentralIssuer).MountOn(routes)
         new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers).MountOn(routes)
         const problems = new ProblemMapper(err => console.error(A.LogPrefix, err))

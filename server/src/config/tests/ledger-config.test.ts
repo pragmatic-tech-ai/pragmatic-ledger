@@ -27,6 +27,7 @@ class ConfigFixture
             PRAGMATIC_LEDGER_REALM_ISSUER: 'https://login.pragmatic-tech.ai/realms/pragmatic',
             PRAGMATIC_LEDGER_REALM_CLIENT_ID: 'pragmatic-ledger',
             PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE: ConfigFixture.Secret('client'),
+            PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE: ConfigFixture.Secret('token-key'),
             PRAGMATIC_LEDGER_API_SECRET_FILE: ConfigFixture.Secret('api'),
             PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE: ConfigFixture.Secret('paddle'),
             PRAGMATIC_LEDGER_PADDLE_WEBHOOK_SECRET_FILE: ConfigFixture.Secret('hook'),

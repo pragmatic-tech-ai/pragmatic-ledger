@@ -37,7 +37,7 @@ export enum LedgerOption
 export class LedgerComponent
 {
     public static readonly Name = 'pragmatic-ledger'
-    public static readonly Version = '0.1.4'
+    public static readonly Version = '0.1.5'
     /** The one application role for now (§8.1: the role list waits for the sales process). In the realm's claims it is
      *  `pragmatic-ledger:staff` (application roles are keyed by component name). */
     public static readonly StaffRole = 'staff'
@@ -76,6 +76,7 @@ export class LedgerComponent
     public static readonly RealmDiscoveryUrlSetting = new LedgerSetting(LedgerOption.Realm, 'discoveryUrl', SettingType.Url, 'PRAGMATIC_LEDGER_REALM_DISCOVERY_URL', 'The realm discovery document, when not under the issuer.')
     public static readonly RealmClientIdSetting = new LedgerSetting(LedgerOption.Realm, 'clientId', SettingType.String, 'PRAGMATIC_LEDGER_REALM_CLIENT_ID', 'The ledger client id at the realm.', true)
     public static readonly RealmClientSecretSetting = new LedgerSetting(LedgerOption.Realm, 'clientSecret', SettingType.String, 'PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE', 'The ledger client secret at the realm (a mounted secret file).', true, true)
+    public static readonly RealmSessionTokenKeySetting = new LedgerSetting(LedgerOption.Realm, 'sessionTokenKey', SettingType.String, 'PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE', 'The key the staff sign-in tokens are sealed under beside each session (a mounted secret file, at least 32 bytes): sign-out sends the ID token to the realm as id_token_hint, so the realm ends its single sign-on session too.', true, true)
     public static readonly CentralIssuerSetting = new LedgerSetting(LedgerOption.Central, 'issuer', SettingType.Url, 'PRAGMATIC_LEDGER_CENTRAL_ISSUER', 'Issuer of the central login (the central realm).', false, false, LedgerComponent.CentralIssuer)
     public static readonly CentralAudienceSetting = new LedgerSetting(LedgerOption.Central, 'audience', SettingType.String, 'PRAGMATIC_LEDGER_CENTRAL_AUDIENCE', 'Audience of the central-login ID tokens the ledger receives (the personal cabinet client id at the central realm).', false, false, LedgerComponent.CabinetClientId)
     public static readonly CentralLedgerApiSecretSetting = new LedgerSetting(LedgerOption.Central, 'ledgerApiSecret', SettingType.String, 'PRAGMATIC_LEDGER_API_SECRET_FILE', 'The shared secret of the personal cabinet to ledger link (a mounted secret file, at least 32 bytes).', true, true)
@@ -100,6 +101,7 @@ export class LedgerComponent
         LedgerComponent.RealmDiscoveryUrlSetting,
         LedgerComponent.RealmClientIdSetting,
         LedgerComponent.RealmClientSecretSetting,
+        LedgerComponent.RealmSessionTokenKeySetting,
         LedgerComponent.CentralIssuerSetting,
         LedgerComponent.CentralAudienceSetting,
         LedgerComponent.CentralLedgerApiSecretSetting,

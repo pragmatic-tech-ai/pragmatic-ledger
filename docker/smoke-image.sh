@@ -49,6 +49,7 @@ head -c 48 /dev/urandom | base64 > "$secrets/entitlements"
 echo 'pdl_sdbx_apikey_smoke' > "$secrets/paddle-api-key"
 echo 'pdl_ntfset_smoke_secret' > "$secrets/paddle-webhook"
 echo 'realm-client-secret' > "$secrets/realm-client"
+head -c 48 /dev/urandom | base64 > "$secrets/session-token-key"
 chmod 0755 "$secrets"; chmod 0644 "$secrets"/*
 host_secrets="$(cd "$secrets" && (pwd -W 2>/dev/null || pwd))"
 envs=(
@@ -57,6 +58,7 @@ envs=(
     -e PRAGMATIC_LEDGER_REALM_ISSUER=https://login.pragmatic-tech.ai/realms/pragmatic
     -e PRAGMATIC_LEDGER_REALM_CLIENT_ID=pragmatic-ledger
     -e PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE=/run/secrets/ledger/realm-client
+    -e PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE=/run/secrets/ledger/session-token-key
     -e PRAGMATIC_LEDGER_API_SECRET_FILE=/run/secrets/ledger/ledger-api
     -e PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE=/run/secrets/ledger/paddle-api-key
     -e PRAGMATIC_LEDGER_PADDLE_WEBHOOK_SECRET_FILE=/run/secrets/ledger/paddle-webhook
