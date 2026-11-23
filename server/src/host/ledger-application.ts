@@ -47,7 +47,9 @@ export interface LedgerSeams
  * key), so `/api/logout` answers the realm's end-session endpoint with the ID token as `id_token_hint`, the client id
  * and SignedOutPath as `post_logout_redirect_uri`. Ending only the ledger session would not sign anyone out: the next
  * page load would go to the realm, whose live SSO session signs them straight back in. The tokens are kept for the
- * hint only: a staff session keeps the ledger's own lifetime (SessionTtlMs), not the ID token's.
+ * hint only: a staff session keeps the ledger's own lifetime (SessionTtlMs), not the ID token's, and the sign-in asks
+ * for SignInScopes alone (never `offline_access`), so the realm issues no offline refresh token to keep. The sealed set
+ * is deleted at logout and swept once expired.
  */
 export class LedgerApplication
 {
@@ -65,6 +67,8 @@ export class LedgerApplication
     private static readonly IndexFile = 'index.html'
     private static readonly MissingBundle = 'the staff UI bundle is missing: '
     private static readonly LogPrefix = '[ledger]'
+    /** What staff sign-in asks the realm for: identity and email, never `offline_access` (nothing outlives the session). */
+    public static readonly SignInScopes: readonly string[] = ['openid', 'email', 'profile']
 
     private constructor(
         public readonly Main: AppHost,
@@ -106,6 +110,7 @@ export class LedgerApplication
             ClientSecret: readFileSync(settings.RealmClientSecretFile, A.Utf8).trim(),
             RedirectUri: new URL(A.CallbackPath, publicUrl).toString(),
             Application: LedgerComponent.Name,
+            Scopes: A.SignInScopes,
             Http: seams.RealmHttp,
         })
 
@@ -120,10 +125,10 @@ export class LedgerApplication
         const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }), retention)
 
         const routes = new RouteTable()
-        new OidcLoginEndpoint(relyingParty, realm, gate, { PostLogoutRedirectUri: new URL(A.SignedOutPath, publicUrl).toString() }).Register(routes)
+        new OidcLoginEndpoint(relyingParty, realm, gate, { PostLogoutRedirectUri: new URL(A.SignedOutPath, publicUrl).toString(), SignOut: { Log: A.Log } }).Register(routes)
         new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole, settings.CentralIssuer).MountOn(routes)
         new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers).MountOn(routes)
-        const problems = new ProblemMapper(err => console.error(A.LogPrefix, err))
+        const problems = new ProblemMapper(A.Log)
         const main = new AppHost(
             new AppHostConfig({ AllowedHosts: [publicUrl.hostname, ...settings.AllowedHosts], TrustedProxy: settings.TrustedProxy }),
             { Routes: routes, Sessions: gate, Audit: new AuditTrail(auditRepository), Bundle: MuralBundle.Load(A.BundleRoot(seams.BundleRoot)), Problems: problems })
@@ -147,6 +152,13 @@ export class LedgerApplication
         await this.Webhooks.Close()
         await this.Main.Close()
         await this.session.Dispose?.()
+    }
+
+    /** Where the ledger reports a failure (a sign-out that could not reach the realm, an unexpected error): stderr,
+     *  prefixed; the callers pass fixed sentences and errors, never a token. */
+    private static Log(...parts: unknown[]): void
+    {
+        console.error(LedgerApplication.LogPrefix, ...parts)
     }
 
     private static BundleRoot(root: string | undefined): string

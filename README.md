@@ -37,7 +37,8 @@ Staff sign-out ends the realm's single sign-on session too (RP-initiated logout)
 beside the session under the session token key (`PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE`, at least 32 bytes), and
 `/api/logout` sends the browser to the realm's end-session endpoint with the ID token as `id_token_hint`, the client id
 and `<public URL>/signed-out` as `post_logout_redirect_uri`, which must be registered for the ledger's client at the
-realm. `/signed-out` shows the sign-in page instead of signing straight back in.
+realm. `/signed-out` shows the sign-in page instead of signing straight back in. Sign-in asks for `openid email
+profile` only (never `offline_access`), so no offline refresh token is kept; the sealed set is deleted at logout.
 
 Releases: push a `vX.Y.Z` tag matching `package.json`; GitHub Actions publishes
 `ghcr.io/pragmatic-tech-ai/pragmatic-ledger` for linux/amd64 and linux/arm64.

@@ -1,8 +1,9 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { ServiceProvider, type Application } from '@pragmatic-tech-ai/mural/runtime'
-import { AppSession, AppSessionService, type IPageReloader } from '@pragmatic-tech-ai/pragmatic-app-shell'
-import { LedgerBoot, type ILedgerApplicationLoader } from '../../boot/ledger-boot.js'
+import { AppSession, AppSessionService, BootOutcome } from '@pragmatic-tech-ai/pragmatic-app-shell'
+import { LedgerApiClient } from '../../api/ledger-api-client.js'
+import { LedgerBoot, type ILedgerApplicationLoader, type ILedgerPage } from '../../boot/ledger-boot.js'
 import { LedgerShellConfig } from '../../boot/ledger-shell-config.js'
 import { LedgerSignInHost } from '../../boot/ledger-sign-in-host.js'
 import { AuditPageViewModel } from '../../sections/audit/audit-page-view-model.js'
@@ -14,13 +15,24 @@ import { LedgerSection } from '../ledger-section.js'
 import { LedgerShellService } from '../ledger-shell-service.js'
 import { PageState } from '../page-view-model.js'
 
-class CountingReloader implements IPageReloader
+// The browser page: counts reloads, records where it was sent, and sits at Path?Query.
+class FakePage implements ILedgerPage
 {
     public Count = 0
+    public readonly Visited: string[] = []
+
+    public constructor(public readonly Path: string = '/', public readonly Query: string = '')
+    {
+    }
 
     public Reload(): void
     {
         this.Count++
+    }
+
+    public Assign(url: string): void
+    {
+        this.Visited.push(url)
     }
 }
 
@@ -34,6 +46,8 @@ class ShellFixture
         .Ok('GET', '/api/ledger/clients/acme', Samples.Detail())
         .Ok('GET', '/api/ledger/settings', { CentralIssuer: 'https://login.example/realms/central' })
     public readonly Client = new TestPageHost(this.Server).Client
+    /** The client as the browser boot builds it: the ledger's own shell configuration (its signed-out page included). */
+    public readonly BootClient = new LedgerApiClient(LedgerShellConfig.Config, this.Server.Fetch)
     public readonly Shell = new LedgerShellService(new ServiceProvider())
 }
 
@@ -136,6 +150,17 @@ class FakeLoader implements ILedgerApplicationLoader
     }
 }
 
+// A signed-in staff member and the realm's end-session answer to Log out.
+class BootFixture
+{
+    public static readonly EndSession = 'https://login.test/realms/central/protocol/openid-connect/logout?id_token_hint=t&client_id=pragmatic-ledger&post_logout_redirect_uri=https%3A%2F%2Fledger.test%2Fsigned-out'
+
+    public static Session(): AppSession
+    {
+        return AppSession.FromWire({ subject: 's1', claims: { email: ['ann@pragmatic.test'], app_roles: ['staff'] } }, LedgerShellConfig.Config)
+    }
+}
+
 describe('LedgerBoot', () =>
 {
     it('the configuration signs in by OIDC only, so a signed-out visitor is redirected', () =>
@@ -163,7 +188,7 @@ describe('LedgerBoot', () =>
     {
         const fx = new ShellFixture()
         const loader = new FakeLoader()
-        const reloader = new CountingReloader()
+        const reloader = new FakePage()
         const boot = new LedgerBoot(fx.Client, loader, reloader)
         const app = await boot.LoadShell()
         const session = AppSession.FromWire({ subject: 's1', claims: { email: ['ann@pragmatic.test'], app_roles: ['staff'] } }, LedgerShellConfig.Config)
@@ -180,10 +205,50 @@ describe('LedgerBoot', () =>
         assert.equal(reloader.Count, 1)
     })
 
+    it('Log out in the shell header ends the realm session too: the browser leaves for its end-session, once, without a reload', async () =>
+    {
+        const fx = new ShellFixture()
+        fx.Server.Ok('POST', LedgerShellConfig.Config.Paths.Logout, { redirect: BootFixture.EndSession })
+        const page = new FakePage()
+        const boot = new LedgerBoot(fx.BootClient, new FakeLoader(), page)
+        const app = await boot.LoadShell()
+        await boot.StartShell(app, BootFixture.Session())
+        const service = app.Services.getRequired(AppSessionService.Key)
+        await Promise.all([service.Logout(), service.Logout()])
+        await service.Logout()
+        assert.deepEqual(page.Visited, [BootFixture.EndSession])
+        assert.equal(page.Count, 0)
+        assert.equal(fx.Server.Requests.filter(r => r.Path === LedgerShellConfig.Config.Paths.Logout).length, 1)
+    })
+
+    it('shows the sign-in page at /signed-out, without probing the session or leaving for the realm', async () =>
+    {
+        const fx = new ShellFixture()
+        const page = new FakePage(LedgerShellConfig.Config.Paths.SignedOut)
+        const loader = new FakeLoader()
+        const outcome = await new LedgerBoot(fx.BootClient, loader, page).Start()
+        assert.equal(outcome, BootOutcome.SignedOut)
+        assert.deepEqual(loader.Mounted, [loader.SignIn])
+        assert.deepEqual(page.Visited, [])
+        assert.deepEqual(fx.Server.Requests, [])
+        assert.equal(loader.SignIn.Services.getRequired(LedgerSignInHost.Key).Page.ErrorText, '')
+    })
+
+    it('elsewhere a signed-out visitor goes straight to the realm sign-in', async () =>
+    {
+        const fx = new ShellFixture()
+        fx.Server.Fail('GET', LedgerShellConfig.Config.Paths.Session, 401, 'Not signed in')
+        const page = new FakePage('/')
+        const outcome = await new LedgerBoot(fx.BootClient, new FakeLoader(), page).Start()
+        assert.equal(outcome, BootOutcome.Redirected)
+        assert.equal(page.Visited.length, 1)
+        assert.ok(page.Visited[0].startsWith(LedgerShellConfig.Config.Paths.OidcBegin), page.Visited[0])
+    })
+
     it('ShowSignInError puts the reason on the sign-in page', async () =>
     {
         const loader = new FakeLoader()
-        const boot = new LedgerBoot(new ShellFixture().Client, loader, new CountingReloader())
+        const boot = new LedgerBoot(new ShellFixture().Client, loader, new FakePage())
         const app = await boot.LoadSignIn()
         boot.ShowSignInError(app, "Can't reach Pragmatic Ledger: offline")
         assert.equal(app.Services.getRequired(LedgerSignInHost.Key).Page.ErrorText, "Can't reach Pragmatic Ledger: offline")

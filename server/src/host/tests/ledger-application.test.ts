@@ -13,6 +13,38 @@ import { LedgerApplication } from '../ledger-application.js'
 class AppFixture
 {
     public static readonly Dir = mkdtempSync(join(tmpdir(), 'ledger-app-'))
+    public static readonly PublicUrl = 'http://127.0.0.1'
+    public static readonly SignedOutUrl = 'http://127.0.0.1/signed-out'
+    public static readonly EndSessionPath = '/protocol/openid-connect/logout'
+    public static readonly ClientId = 'pragmatic-ledger'
+    public static readonly Logout = '/api/logout'
+
+    public static Settings(realm: FakeOidcIdp, central: FakeOidcIdp): LedgerSettings
+    {
+        const F = AppFixture
+        return LedgerSettings.FromEnvironment({
+            PRAGMATIC_LEDGER_PUBLIC_URL: F.PublicUrl,
+            PRAGMATIC_LEDGER_DATABASE_URL_FILE: F.File('db', 'postgres://unused'),
+            PRAGMATIC_LEDGER_REALM_ISSUER: realm.Issuer,
+            PRAGMATIC_LEDGER_REALM_CLIENT_ID: F.ClientId,
+            PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE: F.File('client', 'realm-client-secret\n'),
+            PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE: F.File('token-key', randomBytes(32).toString('base64url')),
+            PRAGMATIC_LEDGER_CENTRAL_ISSUER: central.Issuer,
+            PRAGMATIC_LEDGER_CENTRAL_AUDIENCE: 'pragmatic-cabinet',
+            PRAGMATIC_LEDGER_API_SECRET_FILE: F.File('api', randomBytes(32)),
+            PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE: F.File('paddle', 'pdl_sdbx_apikey_test\n'),
+            PRAGMATIC_LEDGER_PADDLE_WEBHOOK_SECRET_FILE: F.File('hook', 'pdl_ntfset_secret\n'),
+            PRAGMATIC_LEDGER_PLATFORM_ADMIN_URL: 'http://127.0.0.1:9',
+            PRAGMATIC_LEDGER_ENTITLEMENTS_SECRET_FILE: F.File('ent', randomBytes(32)),
+        })
+    }
+
+    public static async TokenRows(session: PgSession): Promise<number>
+    {
+        return (await session.Query(AppFixture.CountTokensSql, [])).length
+    }
+
+    private static readonly CountTokensSql = 'SELECT session_id FROM app_host_session_tokens'
 
     public static File(name: string, content: string | Buffer): string
     {
@@ -29,6 +61,7 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
     let realmHttp: FakeOidcHttpClient
     let main: string
     let hooks: string
+    let database: PgSession
 
     before(async () =>
     {
@@ -39,22 +72,9 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
         const bundle = join(AppFixture.Dir, 'ui')
         mkdirSync(bundle)
         writeFileSync(join(bundle, 'index.html'), '<!doctype html><title>Pragmatic Ledger</title>')
-        const settings = LedgerSettings.FromEnvironment({
-            PRAGMATIC_LEDGER_PUBLIC_URL: 'http://127.0.0.1',
-            PRAGMATIC_LEDGER_DATABASE_URL_FILE: AppFixture.File('db', 'postgres://unused'),
-            PRAGMATIC_LEDGER_REALM_ISSUER: realm.Issuer,
-            PRAGMATIC_LEDGER_REALM_CLIENT_ID: 'pragmatic-ledger',
-            PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE: AppFixture.File('client', 'realm-client-secret\n'),
-            PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE: AppFixture.File('token-key', randomBytes(32).toString('base64url')),
-            PRAGMATIC_LEDGER_CENTRAL_ISSUER: central.Issuer,
-            PRAGMATIC_LEDGER_CENTRAL_AUDIENCE: 'pragmatic-cabinet',
-            PRAGMATIC_LEDGER_API_SECRET_FILE: AppFixture.File('api', randomBytes(32)),
-            PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE: AppFixture.File('paddle', 'pdl_sdbx_apikey_test\n'),
-            PRAGMATIC_LEDGER_PADDLE_WEBHOOK_SECRET_FILE: AppFixture.File('hook', 'pdl_ntfset_secret\n'),
-            PRAGMATIC_LEDGER_PLATFORM_ADMIN_URL: 'http://127.0.0.1:9',
-            PRAGMATIC_LEDGER_ENTITLEMENTS_SECRET_FILE: AppFixture.File('ent', randomBytes(32)),
-        })
-        app = await LedgerApplication.Compose(settings, { Session: new PgSession(SqlTestSessions.MemPool()), RealmHttp: realmHttp, CentralHttp: new FakeOidcHttpClient(central), BundleRoot: bundle })
+        const settings = AppFixture.Settings(realm, central)
+        database = new PgSession(SqlTestSessions.MemPool())
+        app = await LedgerApplication.Compose(settings, { Session: database, RealmHttp: realmHttp, CentralHttp: new FakeOidcHttpClient(central), BundleRoot: bundle })
         await app.Main.Listen(0, '127.0.0.1')
         await app.Webhooks.Listen(0, '127.0.0.1')
         main = 'http://127.0.0.1:' + app.Main.Address().port
@@ -62,6 +82,26 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
     })
 
     after(async () => await app.Stop())
+
+    it('a realm whose discovery fails still signs the ledger out: logout answers the absolute signed-out page', async () =>
+    {
+        const failing = await FakeOidcIdp.Create('https://login.pragmatic-tech.ai/realms/unreachable')
+        const http = new FakeOidcHttpClient(failing)
+        const unreachable = { GetJson: async (): Promise<unknown> => { throw new Error('realm unreachable') }, PostForm: (url: string, fields: ReadonlyMap<string, string>) => http.PostForm(url, fields) }
+        const bundle = join(AppFixture.Dir, 'ui')
+        const offline = await LedgerApplication.Compose(AppFixture.Settings(failing, failing), { Session: new PgSession(SqlTestSessions.MemPool()), RealmHttp: unreachable, CentralHttp: unreachable, BundleRoot: bundle })
+        await offline.Main.Listen(0, '127.0.0.1')
+        try
+        {
+            const logout = await fetch('http://127.0.0.1:' + offline.Main.Address().port + AppFixture.Logout, { method: 'POST', headers: { cookie: 'ledger_session=stale' } })
+            assert.equal(logout.status, 200)
+            assert.equal((await logout.json() as { redirect: string }).redirect, AppFixture.SignedOutUrl)
+        }
+        finally
+        {
+            await offline.Main.Close()
+        }
+    })
 
     it('serves health and the UI bundle; seeds the pragmatic client', async () =>
     {
@@ -78,6 +118,8 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
         assert.equal(begin.status, 302)
         const authorize = new URL(begin.headers.get('location') ?? '')
         assert.equal(authorize.searchParams.get('redirect_uri'), 'http://127.0.0.1/auth/oidc/callback')
+        // Data-minimal: no offline_access, so the realm issues no refresh token that outlives the session.
+        assert.equal(authorize.searchParams.get('scope'), LedgerApplication.SignInScopes.join(' '))
         const idToken = await realm.MintIdToken({ sub: 'staff-1', aud: 'pragmatic-ledger', nonce: authorize.searchParams.get('nonce'), email: 'ann@pragmatic-tech.ai', ...roles })
         realmHttp.NextTokenResponse = realm.TokenResponse(idToken)
         const callback = await fetch(main + '/auth/oidc/callback?code=c&state=' + encodeURIComponent(authorize.searchParams.get('state') ?? ''), { redirect: 'manual' })
@@ -102,15 +144,18 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
     it('signs out of the realm too: logout answers its end-session endpoint with the ID token as hint, the client and the signed-out page', async () =>
     {
         const staff = await SignIn(StaffClaims)
-        const logout = await fetch(main + '/api/logout', { method: 'POST', headers: { cookie: staff.Cookie } })
+        const before = await AppFixture.TokenRows(database)
+        assert.ok(before > 0, 'the sign-in sealed its tokens beside the session')
+        const logout = await fetch(main + AppFixture.Logout, { method: 'POST', headers: { cookie: staff.Cookie } })
         assert.equal(logout.status, 200)
+        assert.equal(await AppFixture.TokenRows(database), before - 1, 'logout deletes the sealed tokens')
         assert.match(logout.headers.get('set-cookie') ?? '', /^ledger_session=;/)
         assert.match(logout.headers.get('cache-control') ?? '', /no-store/)
         const redirect = new URL((await logout.json() as { redirect: string }).redirect)
-        assert.equal(redirect.origin + redirect.pathname, realm.Issuer + '/protocol/openid-connect/logout')
+        assert.equal(redirect.origin + redirect.pathname, realm.Issuer + AppFixture.EndSessionPath)
         assert.equal(redirect.searchParams.get('id_token_hint'), staff.IdToken)
-        assert.equal(redirect.searchParams.get('client_id'), 'pragmatic-ledger')
-        assert.equal(redirect.searchParams.get('post_logout_redirect_uri'), 'http://127.0.0.1/signed-out')
+        assert.equal(redirect.searchParams.get('client_id'), AppFixture.ClientId)
+        assert.equal(redirect.searchParams.get('post_logout_redirect_uri'), AppFixture.SignedOutUrl)
         // The ledger session is gone: the next page load signs in again (the realm then asks, its SSO session ended).
         assert.equal((await fetch(main + '/api/session', { headers: { cookie: staff.Cookie } })).status, 401)
         assert.equal((await fetch(main + '/api/ledger/clients', { headers: { cookie: staff.Cookie } })).status, 401)
@@ -118,18 +163,20 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
 
     it('a stale cookie still signs out of the realm, without a hint (the realm asks to confirm)', async () =>
     {
-        const logout = await fetch(main + '/api/logout', { method: 'POST', headers: { cookie: 'ledger_session=stale' } })
+        const logout = await fetch(main + AppFixture.Logout, { method: 'POST', headers: { cookie: 'ledger_session=stale' } })
         assert.equal(logout.status, 200)
         const redirect = new URL((await logout.json() as { redirect: string }).redirect)
         assert.equal(redirect.searchParams.get('id_token_hint'), null)
-        assert.equal(redirect.searchParams.get('client_id'), 'pragmatic-ledger')
-        assert.equal(redirect.searchParams.get('post_logout_redirect_uri'), 'http://127.0.0.1/signed-out')
+        assert.equal(redirect.searchParams.get('client_id'), AppFixture.ClientId)
+        assert.equal(redirect.searchParams.get('post_logout_redirect_uri'), AppFixture.SignedOutUrl)
     })
 
-    it('serves the signed-out page from the UI bundle', async () =>
+    it('a signed-out browser at the signed-out page gets the staff UI there: no session needed, no redirect to the realm', async () =>
     {
-        const page = await fetch(main + '/signed-out')
+        const page = await fetch(main + LedgerApplication.SignedOutPath, { redirect: 'manual' })
         assert.equal(page.status, 200)
+        assert.equal(page.headers.get('location'), null)
+        assert.match(page.headers.get('content-type') ?? '', /text\/html/)
         assert.ok((await page.text()).includes('Pragmatic Ledger'))
     })
 

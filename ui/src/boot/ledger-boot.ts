@@ -6,6 +6,7 @@ import {
     BrowserShellMount,
     type AppSession,
     type BootOutcome,
+    type IPageNavigator,
     type IPageReloader,
     type IShellApplications,
 } from '@pragmatic-tech-ai/pragmatic-app-shell'
@@ -43,22 +44,50 @@ export class BrowserApplicationLoader implements ILedgerApplicationLoader
     }
 }
 
+// What the browser page offers the boot: reloads, leaves for a URL (Log out goes
+// to the realm's end-session endpoint this way), and its path and query (the
+// signed-out page and the host's sign-in failure marker are read from them).
+export interface ILedgerPage extends IPageReloader, IPageNavigator
+{
+    readonly Path: string
+    readonly Query: string
+}
+
+// The real page: BrowserPage plus the location's path and query.
+export class LedgerBrowserPage extends BrowserPage implements ILedgerPage
+{
+    public get Path(): string
+    {
+        return window.location.pathname
+    }
+
+    public get Query(): string
+    {
+        return window.location.search
+    }
+}
+
 // Boots the staff UI through the shell's AppShellBoot: probes the session;
 // signed out, the browser goes straight to the identity provider (OIDC only);
-// a failed probe shows the sign-in page saying why; signed in, the shell is
-// loaded, its session service and navigation are started with the ledger's
-// client, and it is mounted.
+// a failed probe shows the sign-in page saying why; at /signed-out (where the
+// realm returns the browser after Log out) the sign-in page shows without a
+// probe or a redirect; signed in, the shell is loaded, its session service and
+// navigation are started with the ledger's client, and it is mounted. The
+// shell's Log out leaves for the realm's end-session through this page.
 export class LedgerBoot implements IShellApplications<Application>
 {
-    public constructor(private readonly client: LedgerApiClient, private readonly loader: ILedgerApplicationLoader, private readonly reloader: IPageReloader)
+    public constructor(private readonly client: LedgerApiClient, private readonly loader: ILedgerApplicationLoader, private readonly page: ILedgerPage)
     {
     }
 
     public static Run(): Promise<BootOutcome>
     {
-        const client = new LedgerApiClient(LedgerShellConfig.Config)
-        const page = new BrowserPage()
-        return new AppShellBoot(client, new LedgerBoot(client, new BrowserApplicationLoader(), page), page).Run()
+        return new LedgerBoot(new LedgerApiClient(LedgerShellConfig.Config), new BrowserApplicationLoader(), new LedgerBrowserPage()).Start()
+    }
+
+    public Start(): Promise<BootOutcome>
+    {
+        return new AppShellBoot(this.client, this, this.page, this.page.Query, this.page.Path).Run()
     }
 
     public LoadSignIn(): Promise<Application>
@@ -79,7 +108,7 @@ export class LedgerBoot implements IShellApplications<Application>
     // Binds the session (so a 401 anywhere returns to sign-in) and opens the first section.
     public StartShell(app: Application, session: AppSession): Promise<void>
     {
-        app.Services.getRequired(AppSessionService.Key).Initialize(this.client, session, this.reloader)
+        app.Services.getRequired(AppSessionService.Key).Initialize(this.client, session, this.page, this.page)
         return app.Services.getRequired(LedgerShellService.Key).Start(this.client)
     }
 
