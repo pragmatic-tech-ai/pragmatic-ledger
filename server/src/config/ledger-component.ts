@@ -37,7 +37,7 @@ export enum LedgerOption
 export class LedgerComponent
 {
     public static readonly Name = 'pragmatic-ledger'
-    public static readonly Version = '0.1.6'
+    public static readonly Version = '0.1.7'
     /** The one application role for now (§8.1: the role list waits for the sales process). In the realm's claims it is
      *  `pragmatic-ledger:staff` (application roles are keyed by component name). */
     public static readonly StaffRole = 'staff'

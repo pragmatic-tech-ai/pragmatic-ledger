@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { PgSession } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
 import { SqlTestSessions } from '@pragmatic-tech-ai/pragmatic-realm-adapters/testing'
 import { FakeOidcHttpClient, FakeOidcIdp } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc/testing'
+import { SessionTokenVault } from '@pragmatic-tech-ai/pragmatic-app-host'
+import type { OidcTokenSet } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import { LedgerSettings } from '../../config/ledger-settings.js'
 import { LedgerApplication } from '../ledger-application.js'
 
@@ -18,6 +20,8 @@ class AppFixture
     public static readonly EndSessionPath = '/protocol/openid-connect/logout'
     public static readonly ClientId = 'pragmatic-ledger'
     public static readonly Logout = '/api/logout'
+    public static readonly TokenKey = randomBytes(32).toString('base64url')
+    public static readonly CookiePrefix = 'ledger_session='
 
     public static Settings(realm: FakeOidcIdp, central: FakeOidcIdp): LedgerSettings
     {
@@ -28,7 +32,7 @@ class AppFixture
             PRAGMATIC_LEDGER_REALM_ISSUER: realm.Issuer,
             PRAGMATIC_LEDGER_REALM_CLIENT_ID: F.ClientId,
             PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE: F.File('client', 'realm-client-secret\n'),
-            PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE: F.File('token-key', randomBytes(32).toString('base64url')),
+            PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE: F.File('token-key', F.TokenKey),
             PRAGMATIC_LEDGER_CENTRAL_ISSUER: central.Issuer,
             PRAGMATIC_LEDGER_CENTRAL_AUDIENCE: 'pragmatic-cabinet',
             PRAGMATIC_LEDGER_API_SECRET_FILE: F.File('api', randomBytes(32)),
@@ -45,6 +49,16 @@ class AppFixture
     }
 
     private static readonly CountTokensSql = 'SELECT session_id FROM app_host_session_tokens'
+    private static readonly SealedSql = 'SELECT sealed FROM app_host_session_tokens'
+
+    /** The token sets sealed for the session `cookie` carries, opened with the ledger's key. */
+    public static async SealedFor(session: PgSession, cookie: string): Promise<OidcTokenSet[]>
+    {
+        const vault = SessionTokenVault.FromSecret(AppFixture.TokenKey)
+        const bearer = cookie.slice(AppFixture.CookiePrefix.length)
+        const rows = await session.Query(AppFixture.SealedSql, []) as Array<{ sealed: string }>
+        return rows.map(row => vault.Open(bearer, row.sealed)).filter((t): t is OidcTokenSet => t !== undefined)
+    }
 
     public static File(name: string, content: string | Buffer): string
     {
@@ -159,6 +173,18 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
         // The ledger session is gone: the next page load signs in again (the realm then asks, its SSO session ended).
         assert.equal((await fetch(main + '/api/session', { headers: { cookie: staff.Cookie } })).status, 401)
         assert.equal((await fetch(main + '/api/ledger/clients', { headers: { cookie: staff.Cookie } })).status, 401)
+    })
+
+    it('keeps the ID token alone for the logout hint: no access or refresh token is sealed', async () =>
+    {
+        const staff = await SignIn(StaffClaims)
+        assert.ok(staff.Cookie.startsWith(AppFixture.CookiePrefix))
+        const sealed = await AppFixture.SealedFor(database, staff.Cookie)
+        assert.equal(sealed.length, 1, 'the sealed set of the session opens with its bearer')
+        assert.deepEqual([sealed[0].IdToken, sealed[0].AccessToken, sealed[0].AccessTokenExpiresAt, sealed[0].RefreshToken], [staff.IdToken, null, null, null])
+        const logout = await fetch(main + AppFixture.Logout, { method: 'POST', headers: { cookie: staff.Cookie } })
+        const redirect = new URL((await logout.json() as { redirect: string }).redirect)
+        assert.equal(redirect.searchParams.get('id_token_hint'), staff.IdToken, 'the logout still sends the hint')
     })
 
     it('a stale cookie still signs out of the realm, without a hint (the realm asks to confirm)', async () =>

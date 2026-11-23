@@ -47,9 +47,9 @@ export interface LedgerSeams
  * key), so `/api/logout` answers the realm's end-session endpoint with the ID token as `id_token_hint`, the client id
  * and SignedOutPath as `post_logout_redirect_uri`. Ending only the ledger session would not sign anyone out: the next
  * page load would go to the realm, whose live SSO session signs them straight back in. The tokens are kept for the
- * hint only: a staff session keeps the ledger's own lifetime (SessionTtlMs), not the ID token's, and the sign-in asks
- * for SignInScopes alone (never `offline_access`), so the realm issues no offline refresh token to keep. The sealed set
- * is deleted at logout and swept once expired.
+ * hint only: a staff session keeps the ledger's own lifetime (SessionTtlMs), not the ID token's, the sign-in asks
+ * for SignInScopes alone (never `offline_access`), and only the ID token is sealed (IdTokenOnly): no access or refresh
+ * token is kept. The sealed set is deleted at logout and swept once expired.
  */
 export class LedgerApplication
 {
@@ -121,6 +121,8 @@ export class LedgerApplication
             RelyingParty: relyingParty,
             Clients: realm,
             EndWithIdToken: false,
+            // The tokens are kept for the logout's id_token_hint alone: no access or refresh token is ever sealed.
+            IdTokenOnly: true,
         })
         const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }), retention)
 
