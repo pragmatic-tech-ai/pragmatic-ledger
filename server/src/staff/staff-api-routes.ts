@@ -38,8 +38,10 @@ export class StaffApiRoutes
 {
     public static readonly BodyLimit = 32 * 1024
     private static readonly AuditLimit = 200
-    // Automation-catalogue action ids (ledger.<area>.<verb>). Every staff mutation is Supervised: delegable, but the
-    // human step (the chat go-ahead or the async approval) is required. See the agentic-identities design §5.2.
+    // Automation-catalogue action ids (ledger.<area>.<verb>). Most staff mutations are Supervised (delegable, but the
+    // human step — chat go-ahead or async approval — is required). ActionAdminAdd is payload-discriminated (subject-bind
+    // vs pending invite); it takes the worst-case reachable ceiling None as a single static value in this lane (Plan C
+    // body-discriminates it). See the agentic-identities design §5.2/§12 and the plan's fail-closed rule.
     private static readonly ActionClientCreate = 'ledger.client.create'
     private static readonly ActionClientHold = 'ledger.client.hold'
     private static readonly ActionClientRelease = 'ledger.client.release'
@@ -100,7 +102,7 @@ export class StaffApiRoutes
                 const client = await this.ledger.CreateClient(fields.Enum(StaffApiRoutes.F.Kind, ClientKinds.All), fields.String(StaffApiRoutes.F.Name, { Max: ClientKinds.MaxNameLength }))
                 return StaffViews.Detail(await this.ledger.Detail(client.ClientId))
             }),
-            this.ClientPost(P.Admins, StaffApiRoutes.ActionAdminAdd, AutomationCeiling.Supervised, async (clientId, body) => this.AddAdmin(clientId, body)),
+            this.ClientPost(P.Admins, StaffApiRoutes.ActionAdminAdd, AutomationCeiling.None, async (clientId, body) => this.AddAdmin(clientId, body)),
             this.ClientPost(P.RemoveAdmin, StaffApiRoutes.ActionAdminRemove, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Issuer, StaffApiRoutes.F.Subject])

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { RouteCatalogue, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { AutomationCeiling, RouteCatalogue, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
 import type { IAuditRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { StaffApiRoutes } from '../staff-api-routes.js'
 import type { LedgerService } from '../../ledger/ledger-service.js'
@@ -16,8 +16,10 @@ class Fixture
     private static readonly StaffRole = 'staff'
     private static readonly Issuer = 'https://login.pragmatic-tech.ai'
     private static readonly ExpectedEntryCount = 12
+    private static readonly AddAdminId = 'ledger.admin.add'
 
     public static get ExpectedCount(): number { return Fixture.ExpectedEntryCount }
+    public static get AddAdmin(): string { return Fixture.AddAdminId }
 
     public static Table(): RouteTable
     {
@@ -39,4 +41,10 @@ test('the ledger staff route table is a complete action catalogue', () =>
 test('the catalogue has one entry per staff mutation (twelve)', () =>
 {
     assert.equal(RouteCatalogue.Of(Fixture.Table().All()).length, Fixture.ExpectedCount)
+})
+
+test('adding an admin is payload-discriminated (subject-bind vs pending), so it takes the worst-case None ceiling', () =>
+{
+    const entry = RouteCatalogue.Of(Fixture.Table().All()).find(e => e.ActionId === Fixture.AddAdmin)
+    assert.equal(entry?.Ceiling, AutomationCeiling.None)
 })
