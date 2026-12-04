@@ -1,4 +1,4 @@
-import { BadRequestProblem, HttpMethod, JsonFields, RouteAuth } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { AutomationCeiling, BadRequestProblem, HttpMethod, JsonFields, RouteAuth } from '@pragmatic-tech-ai/pragmatic-app-host'
 import type { IAuditRepository, RequestContext, RouteDefinition, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { CentralLoginSubject, ClientKinds, EntitlementLimits } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { PaddleReference } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
@@ -38,6 +38,20 @@ export class StaffApiRoutes
 {
     public static readonly BodyLimit = 32 * 1024
     private static readonly AuditLimit = 200
+    // Automation-catalogue action ids (ledger.<area>.<verb>). Every staff mutation is Supervised: delegable, but the
+    // human step (the chat go-ahead or the async approval) is required. See the agentic-identities design §5.2.
+    private static readonly ActionClientCreate = 'ledger.client.create'
+    private static readonly ActionClientHold = 'ledger.client.hold'
+    private static readonly ActionClientRelease = 'ledger.client.release'
+    private static readonly ActionAdminAdd = 'ledger.admin.add'
+    private static readonly ActionAdminRemove = 'ledger.admin.remove'
+    private static readonly ActionAdminRemovePending = 'ledger.admin.remove-pending'
+    private static readonly ActionPersonAdd = 'ledger.person.add'
+    private static readonly ActionPersonRemove = 'ledger.person.remove'
+    private static readonly ActionPlanGrant = 'ledger.plan.grant'
+    private static readonly ActionPlanUpsert = 'ledger.plan.upsert'
+    private static readonly ActionCampaignCreate = 'ledger.campaign.create'
+    private static readonly ActionCampaignAddCode = 'ledger.campaign.add-code'
     private static readonly StatusOk = 200
     private static readonly ClientIdParam = 'clientId'
     private static readonly PersonIdParam = 'personId'
@@ -80,52 +94,52 @@ export class StaffApiRoutes
         return [
             this.Get(P.Clients, async () => ({ [StaffApiRoutes.F.Clients]: (await this.ledger.Summaries()).map(s => StaffViews.ClientRow(s)) })),
             this.Get(P.Client, async ctx => StaffViews.Detail(await this.ledger.Detail(ctx.Param(StaffApiRoutes.ClientIdParam)))),
-            this.Post(P.Clients, async (_ctx, body) =>
+            this.Post(P.Clients, StaffApiRoutes.ActionClientCreate, AutomationCeiling.Supervised, async (_ctx, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Kind, StaffApiRoutes.F.Name])
                 const client = await this.ledger.CreateClient(fields.Enum(StaffApiRoutes.F.Kind, ClientKinds.All), fields.String(StaffApiRoutes.F.Name, { Max: ClientKinds.MaxNameLength }))
                 return StaffViews.Detail(await this.ledger.Detail(client.ClientId))
             }),
-            this.ClientPost(P.Admins, async (clientId, body) => this.AddAdmin(clientId, body)),
-            this.ClientPost(P.RemoveAdmin, async (clientId, body) =>
+            this.ClientPost(P.Admins, StaffApiRoutes.ActionAdminAdd, AutomationCeiling.Supervised, async (clientId, body) => this.AddAdmin(clientId, body)),
+            this.ClientPost(P.RemoveAdmin, StaffApiRoutes.ActionAdminRemove, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Issuer, StaffApiRoutes.F.Subject])
                 await this.ledger.RemoveAdmin(clientId, fields.String(StaffApiRoutes.F.Issuer, { Max: StaffApiRoutes.MaxIssuer }), fields.String(StaffApiRoutes.F.Subject, { Max: StaffApiRoutes.MaxSubject }))
             }),
-            this.ClientPost(P.RemovePendingAdmin, async (clientId, body) =>
+            this.ClientPost(P.RemovePendingAdmin, StaffApiRoutes.ActionAdminRemovePending, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Issuer, StaffApiRoutes.F.Email])
                 await this.ledger.RemovePendingAdmin(clientId, fields.String(StaffApiRoutes.F.Issuer, { Max: StaffApiRoutes.MaxIssuer }), fields.String(StaffApiRoutes.F.Email, { Max: StaffApiRoutes.MaxEmail }))
             }),
-            this.ClientPost(P.ClientPeople, async (clientId, body) =>
+            this.ClientPost(P.ClientPeople, StaffApiRoutes.ActionPersonAdd, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 const F = StaffApiRoutes.F
                 const fields = JsonFields.Of(body).OnlyKnown([F.Name, F.Email, F.Role])
                 await this.ledger.AddPerson(clientId, fields.String(F.Name, { Max: ClientKinds.MaxNameLength }), fields.String(F.Email, { Max: StaffApiRoutes.MaxEmail, Pattern: StaffApiRoutes.EmailPattern }), fields.String(F.Role, { Min: 0, Max: StaffApiRoutes.MaxRole }))
             }),
-            this.ClientPost(P.RemovePerson, async (clientId, body, ctx) =>
+            this.ClientPost(P.RemovePerson, StaffApiRoutes.ActionPersonRemove, AutomationCeiling.Supervised, async (clientId, body, ctx) =>
             {
                 JsonFields.Of(body).OnlyKnown([])
                 await this.ledger.RemovePerson(clientId, ctx.Param(StaffApiRoutes.PersonIdParam))
             }),
-            this.ClientPost(P.Grant, async (clientId, body) =>
+            this.ClientPost(P.Grant, StaffApiRoutes.ActionPlanGrant, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.PlanId])
                 await this.ledger.GrantPlan(clientId, StaffIdRule.Id.Read(fields, StaffApiRoutes.F.PlanId))
             }),
-            this.ClientPost(P.Hold, async (clientId, body) =>
+            this.ClientPost(P.Hold, StaffApiRoutes.ActionClientHold, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Reason])
                 await this.ledger.Hold(clientId, fields.String(StaffApiRoutes.F.Reason, { Max: StaffApiRoutes.MaxReason }))
             }),
-            this.ClientPost(P.Release, async (clientId, body) =>
+            this.ClientPost(P.Release, StaffApiRoutes.ActionClientRelease, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 JsonFields.Of(body).OnlyKnown([])
                 await this.ledger.Release(clientId)
             }),
             this.Get(P.People, async () => ({ [StaffApiRoutes.F.People]: (await this.ledger.People()).map(p => StaffViews.Person(p)) })),
             this.Get(P.Plans, async () => ({ [StaffApiRoutes.F.Plans]: (await this.ledger.Plans()).map(p => StaffViews.Plan(p)) })),
-            this.Post(P.Plans, async (_ctx, body) =>
+            this.Post(P.Plans, StaffApiRoutes.ActionPlanUpsert, AutomationCeiling.Supervised, async (_ctx, body) =>
             {
                 const F = StaffApiRoutes.F
                 const fields = JsonFields.Of(body).OnlyKnown([F.PlanId, F.Name, F.Description, F.Limits, F.PaddlePriceId, F.Offered])
@@ -141,7 +155,7 @@ export class StaffApiRoutes
             }),
             this.Get(P.Entitlements, async () => ({ [StaffApiRoutes.F.Entitlements]: (await this.ledger.Entitlements()).map(e => StaffViews.Entitlement(e)) })),
             this.Get(P.Campaigns, async () => ({ [StaffApiRoutes.F.Campaigns]: (await this.ledger.Campaigns()).map(([c, codes]) => StaffViews.Campaign(c, codes)) })),
-            this.Post(P.Campaigns, async (_ctx, body) =>
+            this.Post(P.Campaigns, StaffApiRoutes.ActionCampaignCreate, AutomationCeiling.Supervised, async (_ctx, body) =>
             {
                 const F = StaffApiRoutes.F
                 const fields = JsonFields.Of(body).OnlyKnown([F.CampaignId, F.Name])
@@ -149,7 +163,7 @@ export class StaffApiRoutes
                 await this.ledger.CreateCampaign(campaignId, fields.String(F.Name, { Max: ClientKinds.MaxNameLength }))
                 return this.CampaignView(campaignId)
             }),
-            this.Post(P.Codes, async (ctx, body) =>
+            this.Post(P.Codes, StaffApiRoutes.ActionCampaignAddCode, AutomationCeiling.Supervised, async (ctx, body) =>
             {
                 const F = StaffApiRoutes.F
                 const campaignId = ctx.Param(StaffApiRoutes.CampaignIdParam)
@@ -208,22 +222,24 @@ export class StaffApiRoutes
         }
     }
 
-    private Post(pattern: string, answer: (ctx: RequestContext, body: unknown) => Promise<unknown>): RouteDefinition
+    private Post(pattern: string, actionId: string, ceiling: AutomationCeiling, answer: (ctx: RequestContext, body: unknown) => Promise<unknown>): RouteDefinition
     {
         return {
             Method: HttpMethod.Post,
             Pattern: pattern,
             Auth: RouteAuth.Session,
             AppRole: this.staffRole,
+            ActionId: actionId,
+            Ceiling: ceiling,
             BodyLimit: StaffApiRoutes.BodyLimit,
             Handler: async ctx => ctx.WriteJson(StaffApiRoutes.StatusOk, await answer(ctx, (await ctx.ReadJson()) ?? {})),
         }
     }
 
     /** A change to one client, answered with the client's detail. */
-    private ClientPost(pattern: string, change: (clientId: string, body: unknown, ctx: RequestContext) => Promise<void>): RouteDefinition
+    private ClientPost(pattern: string, actionId: string, ceiling: AutomationCeiling, change: (clientId: string, body: unknown, ctx: RequestContext) => Promise<void>): RouteDefinition
     {
-        return this.Post(pattern, async (ctx, body) =>
+        return this.Post(pattern, actionId, ceiling, async (ctx, body) =>
         {
             const clientId = ctx.Param(StaffApiRoutes.ClientIdParam)
             await change(clientId, body, ctx)
