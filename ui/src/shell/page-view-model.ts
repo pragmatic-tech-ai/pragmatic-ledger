@@ -114,6 +114,12 @@ export abstract class PageViewModel extends Observable
     // Loads the page's data; true when there is content to show.
     protected abstract LoadCore(): Promise<boolean>
 
+    // Called by the shell when this page leaves the content stack (replaced by another section's root, or popped off a
+    // detail). A page that holds a timer or a subscription releases it here. Default: nothing.
+    public Deactivate(): void
+    {
+    }
+
     // The generation of the latest Refresh; a LoadCore compares it after an await.
     protected get LoadGeneration(): number
     {

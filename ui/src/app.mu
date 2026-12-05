@@ -18,6 +18,8 @@ import PeopleResources from "./sections/people/people.resources.mu.js"
 import PlansResources from "./sections/plans/plans.resources.mu.js"
 import EntitlementsResources from "./sections/entitlements/entitlements.resources.mu.js"
 import CampaignsResources from "./sections/campaigns/campaigns.resources.mu.js"
+import ApprovalsResources from "./sections/approvals/approvals.resources.mu.js"
+import AutomationResources from "./sections/automation/automation.resources.mu.js"
 import AuditResources from "./sections/audit/audit.resources.mu.js"
 
 Application [ Theme = Pragmatic, Scheme = PragmaticDark ] {
@@ -37,6 +39,8 @@ Application [ Theme = Pragmatic, Scheme = PragmaticDark ] {
         merge PlansResources
         merge EntitlementsResources
         merge CampaignsResources
+        merge ApprovalsResources
+        merge AutomationResources
         merge AuditResources
 
         DockPanel x:root [ DataContext = $service(LedgerShellService) ] {

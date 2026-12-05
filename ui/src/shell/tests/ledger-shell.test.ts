@@ -56,7 +56,7 @@ describe('LedgerShellService', () =>
     it('lists the sections in order, none active before Start', () =>
     {
         const fx = new ShellFixture()
-        assert.deepEqual(fx.Shell.Sections.ToArray().map(s => s.Label), ['Clients', 'People', 'Plans', 'Entitlements', 'Campaigns', 'Audit'])
+        assert.deepEqual(fx.Shell.Sections.ToArray().map(s => s.Label), ['Clients', 'People', 'Plans', 'Entitlements', 'Campaigns', 'Approvals', 'Automation', 'Audit'])
         assert.equal(fx.Shell.Current, undefined)
         assert.equal(fx.Shell.ActiveSection, undefined)
         assert.throws(() => fx.Shell.Client)

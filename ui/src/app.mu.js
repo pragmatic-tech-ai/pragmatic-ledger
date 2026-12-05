@@ -1,4 +1,6 @@
+import { ApprovalsResources } from "./sections/approvals/approvals.resources.mu.js";
 import { AuditResources } from "./sections/audit/audit.resources.mu.js";
+import { AutomationResources } from "./sections/automation/automation.resources.mu.js";
 import { CampaignsResources } from "./sections/campaigns/campaigns.resources.mu.js";
 import { ClientsResources } from "./sections/clients/clients.resources.mu.js";
 import { EntitlementsResources } from "./sections/entitlements/entitlements.resources.mu.js";
@@ -27,6 +29,8 @@ export const app = (() => {
     for (const [_k, _v] of PlansResources.Clone().Entries()) _rd1.Set(_k, _v);
     for (const [_k, _v] of EntitlementsResources.Clone().Entries()) _rd1.Set(_k, _v);
     for (const [_k, _v] of CampaignsResources.Clone().Entries()) _rd1.Set(_k, _v);
+    for (const [_k, _v] of ApprovalsResources.Clone().Entries()) _rd1.Set(_k, _v);
+    for (const [_k, _v] of AutomationResources.Clone().Entries()) _rd1.Set(_k, _v);
     for (const [_k, _v] of AuditResources.Clone().Entries()) _rd1.Set(_k, _v);
     const _dockPanel2 = new DockPanel();
     _dockPanel2.SetNameScope(new NameScope());

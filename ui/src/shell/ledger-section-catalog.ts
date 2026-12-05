@@ -1,4 +1,6 @@
+import { ApprovalsPageViewModel } from '../sections/approvals/approvals-page-view-model.js'
 import { AuditPageViewModel } from '../sections/audit/audit-page-view-model.js'
+import { AutomationPageViewModel } from '../sections/automation/automation-page-view-model.js'
 import { CampaignsPageViewModel } from '../sections/campaigns/campaigns-page-view-model.js'
 import { ClientsPageViewModel } from '../sections/clients/clients-page-view-model.js'
 import { EntitlementsPageViewModel } from '../sections/entitlements/entitlements-page-view-model.js'
@@ -16,6 +18,8 @@ export class LedgerSectionCatalog
     private static readonly PlansLabel = 'Plans'
     private static readonly EntitlementsLabel = 'Entitlements'
     private static readonly CampaignsLabel = 'Campaigns'
+    private static readonly ApprovalsLabel = 'Approvals'
+    private static readonly AutomationLabel = 'Automation'
     private static readonly AuditLabel = 'Audit'
 
     public static readonly Order: readonly LedgerSection[] = [
@@ -24,6 +28,8 @@ export class LedgerSectionCatalog
         LedgerSection.Plans,
         LedgerSection.Entitlements,
         LedgerSection.Campaigns,
+        LedgerSection.Approvals,
+        LedgerSection.Automation,
         LedgerSection.Audit,
     ]
 
@@ -36,6 +42,8 @@ export class LedgerSectionCatalog
             case LedgerSection.Plans: return LedgerSectionCatalog.PlansLabel
             case LedgerSection.Entitlements: return LedgerSectionCatalog.EntitlementsLabel
             case LedgerSection.Campaigns: return LedgerSectionCatalog.CampaignsLabel
+            case LedgerSection.Approvals: return LedgerSectionCatalog.ApprovalsLabel
+            case LedgerSection.Automation: return LedgerSectionCatalog.AutomationLabel
             case LedgerSection.Audit: return LedgerSectionCatalog.AuditLabel
         }
     }
@@ -49,6 +57,8 @@ export class LedgerSectionCatalog
             case LedgerSection.Plans: return new PlansPageViewModel(host)
             case LedgerSection.Entitlements: return new EntitlementsPageViewModel(host)
             case LedgerSection.Campaigns: return new CampaignsPageViewModel(host)
+            case LedgerSection.Approvals: return new ApprovalsPageViewModel(host)
+            case LedgerSection.Automation: return new AutomationPageViewModel(host)
             case LedgerSection.Audit: return new AuditPageViewModel(host)
         }
     }

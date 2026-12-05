@@ -74,6 +74,10 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
         }
         const old = this.Current
         const root = LedgerSectionCatalog.CreateRoot(section, this)
+        for (const page of this.pages)
+        {
+            page.Deactivate()
+        }
         this.pages.length = 0
         this.pages.push(root)
         this.RaisePropertyChanged(LedgerShellService.CurrentProperty, old, root)
@@ -97,6 +101,7 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
             return
         }
         const old = this.pages.pop()
+        old?.Deactivate()
         const current = this.Current
         this.RaisePropertyChanged(LedgerShellService.CurrentProperty, old, current)
         void current?.Refresh()

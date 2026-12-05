@@ -21,7 +21,7 @@ describe('app.mu composition', () =>
     it('merges the shell, navigation and section views', () =>
     {
         for (const key of ['LedgerSectionItemTemplate', 'ClientRowTemplate', 'AdminRowTemplate', 'PendingAdminRowTemplate', 'PersonRowTemplate', 'PlanRowTemplate',
-            'PeopleRowTemplate', 'EntitlementRowTemplate', 'CampaignTemplate', 'InvitationCodeRowTemplate', 'AuditRowTemplate'])
+            'PeopleRowTemplate', 'EntitlementRowTemplate', 'CampaignTemplate', 'InvitationCodeRowTemplate', 'ApprovalRowTemplate', 'AuditRowTemplate'])
         {
             assert.ok(app.Resources.Get(key) instanceof DataTemplate, key)
         }

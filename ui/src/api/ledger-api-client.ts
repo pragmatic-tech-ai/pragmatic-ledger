@@ -1,4 +1,4 @@
-import { AppSessionClient, type AppShellConfig, type FetchFunction } from '@pragmatic-tech-ai/pragmatic-app-shell'
+import { ApiError, AppSessionClient, type AppShellConfig, type FetchFunction } from '@pragmatic-tech-ai/pragmatic-app-shell'
 import {
     LedgerWire,
     type AuditEntry,
@@ -15,6 +15,20 @@ import {
     type Plan,
     type StaffSettings,
 } from './ledger-wire.js'
+import { AutomationWire, type ApprovalDto, type AutomationActionDto, type AutomationPolicyDto } from './automation-wire.js'
+
+// A rejected policy save (400 invalid_policy): the server's problems, listed for the operator to fix.
+export class AutomationPolicyRejected extends Error
+{
+    private static readonly ErrorName = 'AutomationPolicyRejected'
+    private static readonly Message = 'The automation policy was rejected.'
+
+    public constructor(public readonly Problems: readonly string[])
+    {
+        super(AutomationPolicyRejected.Message)
+        this.name = AutomationPolicyRejected.ErrorName
+    }
+}
 
 // The ledger's staff API client. Extends the shell's session client, so every
 // staff request feeds the same Unauthorized / Forbidden signals the session
@@ -30,6 +44,16 @@ export class LedgerApiClient extends AppSessionClient
     private static readonly CampaignsRoute = '/api/ledger/campaigns'
     private static readonly AuditRoute = '/api/ledger/audit'
     private static readonly SettingsRoute = '/api/ledger/settings'
+    private static readonly AutomationActionsRoute = '/api/automation/actions'
+    private static readonly AutomationPolicyRoute = '/api/automation/policy'
+    private static readonly AutomationApprovalsRoute = '/api/automation/approvals'
+    private static readonly ApproveSegment = '/approve'
+    private static readonly RefuseSegment = '/refuse'
+    private static readonly StatusQuery = '?status='
+    private static readonly PolicySchema = 1
+    private static readonly ProblemsField = 'problems'
+    private static readonly InvalidPolicyStatus = 400
+    private static readonly ReasonField = 'reason'
     private static readonly Slash = '/'
     private static readonly AdminsSegment = '/admins'
     private static readonly RemoveSegment = '/remove'
@@ -148,6 +172,73 @@ export class LedgerApiClient extends AppSessionClient
     public async GetSettings(): Promise<StaffSettings>
     {
         return LedgerWire.Settings(await this.Get<unknown>(LedgerApiClient.SettingsRoute))
+    }
+
+    public async AutomationActions(): Promise<AutomationActionDto[]>
+    {
+        return AutomationWire.Actions(await this.Get<unknown>(LedgerApiClient.AutomationActionsRoute))
+    }
+
+    public async AutomationPolicy(): Promise<AutomationPolicyDto>
+    {
+        return AutomationWire.Policy(await this.Get<unknown>(LedgerApiClient.AutomationPolicyRoute))
+    }
+
+    // Saves the whole policy document. A 400 invalid_policy is rethrown as AutomationPolicyRejected carrying the
+    // server's problems, so the Automation section lists them; any other failure propagates as-is.
+    public async SaveAutomationPolicy(policy: AutomationPolicyDto): Promise<void>
+    {
+        const document = {
+            schema: LedgerApiClient.PolicySchema,
+            enabled: policy.enabled,
+            settings: policy.settings,
+            ticketLifetimeMs: policy.ticketLifetimeMs,
+            pendingLifetimeMs: policy.pendingLifetimeMs,
+        }
+        try
+        {
+            await this.Put<unknown>(LedgerApiClient.AutomationPolicyRoute, document)
+        }
+        catch (e)
+        {
+            if (e instanceof ApiError && e.Status === LedgerApiClient.InvalidPolicyStatus)
+            {
+                throw new AutomationPolicyRejected(LedgerApiClient.ProblemsOf(e))
+            }
+            throw e
+        }
+    }
+
+    public async Approvals(status?: string): Promise<ApprovalDto[]>
+    {
+        const route = status === undefined || status.length === 0 ? LedgerApiClient.AutomationApprovalsRoute : LedgerApiClient.AutomationApprovalsRoute + LedgerApiClient.StatusQuery + encodeURIComponent(status)
+        return AutomationWire.Approvals(await this.Get<unknown>(route))
+    }
+
+    public async Approval(id: string): Promise<ApprovalDto>
+    {
+        return AutomationWire.Approval(await this.Get<unknown>(LedgerApiClient.ApprovalRoute(id)))
+    }
+
+    public async ApproveApproval(id: string): Promise<void>
+    {
+        await this.Post<unknown>(LedgerApiClient.ApprovalRoute(id) + LedgerApiClient.ApproveSegment, {})
+    }
+
+    public async RefuseApproval(id: string, reason: string): Promise<void>
+    {
+        await this.Post<unknown>(LedgerApiClient.ApprovalRoute(id) + LedgerApiClient.RefuseSegment, { [LedgerApiClient.ReasonField]: reason })
+    }
+
+    private static ProblemsOf(error: ApiError): readonly string[]
+    {
+        const problems = error.Body?.[LedgerApiClient.ProblemsField]
+        return Array.isArray(problems) ? problems.filter((p): p is string => typeof p === 'string') : [error.message]
+    }
+
+    private static ApprovalRoute(id: string): string
+    {
+        return LedgerApiClient.AutomationApprovalsRoute + LedgerApiClient.Slash + encodeURIComponent(id)
     }
 
     private async PostDetail(route: string, body: object): Promise<ClientDetail>

@@ -6,5 +6,7 @@ export enum LedgerSection
     Plans = 'plans',
     Entitlements = 'entitlements',
     Campaigns = 'campaigns',
+    Approvals = 'approvals',
+    Automation = 'automation',
     Audit = 'audit',
 }
