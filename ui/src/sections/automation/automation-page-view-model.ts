@@ -1,4 +1,5 @@
 import { Observable, ObservableCollection, type RelayCommand } from '@pragmatic-tech-ai/mural/runtime'
+import type { IDisposable } from '@pragmatic-tech-ai/todl-runtime'
 import { AutomationPolicyRejected } from '../../api/ledger-api-client.js'
 import type { AutomationPolicyDto } from '../../api/automation-wire.js'
 import { LedgerFormat } from '../../shell/ledger-format.js'
@@ -64,6 +65,8 @@ export class AutomationPageViewModel extends PageViewModel
     private pending = new LifetimeInputViewModel(AutomationPageViewModel.PendingMinMs, AutomationPageViewModel.PendingMaxMs)
     private enabled = true
     private footerLabel = PageViewModel.NoText
+    private ticketSubscription: IDisposable | undefined
+    private pendingSubscription: IDisposable | undefined
     // The policy as last loaded (its lifetimes and settings are valid): the kill switch persists against this, so it is
     // never blocked by unsaved form edits.
     private loaded: AutomationPolicyDto = { enabled: true, settings: [], ticketLifetimeMs: AutomationPageViewModel.DefaultTicketMs, pendingLifetimeMs: AutomationPageViewModel.DefaultPendingMs }
@@ -155,6 +158,15 @@ export class AutomationPageViewModel extends PageViewModel
             }
         }
         return undefined
+    }
+
+    // Releases the lifetime-input subscriptions when the page leaves the stack.
+    public override Deactivate(): void
+    {
+        this.ticketSubscription?.dispose()
+        this.pendingSubscription?.dispose()
+        this.ticketSubscription = undefined
+        this.pendingSubscription = undefined
     }
 
     protected override async LoadCore(): Promise<boolean>
@@ -295,20 +307,26 @@ export class AutomationPageViewModel extends PageViewModel
     }
 
     // Replaces a lifetime input (on load) and notifies the binding, so the view rebinds to the loaded instance rather
-    // than keeping the constructor's default; the save guard CanSave is re-evaluated too.
+    // than keeping the constructor's default; subscribes to the new input so an edit re-evaluates CanSave live, and
+    // re-evaluates it now. The old input's subscription is released.
     private SetLifetime(isTicket: boolean, next: LifetimeInputViewModel): void
     {
+        const raiseCanSave = (): void => this.RaisePropertyChanged(AutomationPageViewModel.CanSaveProperty, undefined, this.CanSave)
         if (isTicket)
         {
+            this.ticketSubscription?.dispose()
             this.ticket = next
+            this.ticketSubscription = next.OnChanged(raiseCanSave)
             this.RaisePropertyChanged(AutomationPageViewModel.TicketLifetimeProperty, undefined, next)
         }
         else
         {
+            this.pendingSubscription?.dispose()
             this.pending = next
+            this.pendingSubscription = next.OnChanged(raiseCanSave)
             this.RaisePropertyChanged(AutomationPageViewModel.PendingLifetimeProperty, undefined, next)
         }
-        this.RaisePropertyChanged(AutomationPageViewModel.CanSaveProperty, undefined, this.CanSave)
+        raiseCanSave()
     }
 
     private SetFooter(policy: AutomationPolicyDto): void

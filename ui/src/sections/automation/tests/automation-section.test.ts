@@ -130,6 +130,20 @@ describe('AutomationPageViewModel', () =>
         assert.equal(page.TicketLifetime.Unit, 'days')
     })
 
+    it('re-evaluates CanSave live when a lifetime is edited out of range', async () =>
+    {
+        const fx = new PolicyServer()
+        const page = new AutomationPageViewModel(fx.Host)
+        await page.Refresh()
+        assert.equal(page.CanSave, true)
+        const seen: string[] = []
+        page.PropertyChanged('CanSave').subscribe(() => seen.push('CanSave'))
+        page.TicketLifetime.Value = 1
+        page.TicketLifetime.Unit = 'minutes' // below the 5-minute floor
+        assert.ok(seen.includes('CanSave'), 'editing a lifetime notifies CanSave')
+        assert.equal(page.CanSave, false)
+    })
+
     it('shows who last changed the policy in the footer', async () =>
     {
         const fx = new PolicyServer([], { updatedBy: 'ann@pragmatic-tech.ai', updatedAt: '2026-12-05T09:30:00.000Z' })

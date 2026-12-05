@@ -1,4 +1,5 @@
 import { Observable, ObservableCollection } from '@pragmatic-tech-ai/mural/runtime'
+import { Disposable, type IDisposable } from '@pragmatic-tech-ai/todl-runtime'
 import { OptionViewModel } from '../../shell/option-view-model.js'
 
 // A lifetime edited as a whole number and a unit (minutes, hours or days), validated to a millisecond range. Ms is the
@@ -128,5 +129,14 @@ export class LifetimeInputViewModel extends Observable
     public get IsValid(): boolean
     {
         return Number.isInteger(this.value) && this.value > 0 && this.Ms >= this.minMs && this.Ms <= this.maxMs
+    }
+
+    // Notifies when the value or the unit changes (so a page can re-evaluate a guard such as CanSave as the operator
+    // types); disposing the handle releases both subscriptions.
+    public OnChanged(listener: () => void): IDisposable
+    {
+        const value = this.PropertyChanged(LifetimeInputViewModel.ValueProperty).subscribe(listener)
+        const unit = this.PropertyChanged(LifetimeInputViewModel.UnitProperty).subscribe(listener)
+        return new Disposable(() => { value.dispose(); unit.dispose() })
     }
 }
