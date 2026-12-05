@@ -180,7 +180,7 @@ export class StaffApiRoutes
                     ExpiresAt: fields.NullableTimestamp(F.ExpiresAt),
                 })
                 return this.CampaignView(campaignId)
-            }),
+            }, undefined, [StaffApiRoutes.F.Code]),
             this.Get(P.Audit, async () => ({ [StaffApiRoutes.F.Entries]: (await this.audit.Recent(StaffApiRoutes.AuditLimit)).map(e => StaffViews.Audit(e)) })),
             this.Get(P.Settings, async () => ({ [StaffApiRoutes.F.CentralIssuer]: this.centralIssuer })),
         ]
@@ -228,7 +228,7 @@ export class StaffApiRoutes
         }
     }
 
-    private Post(pattern: string, actionId: string, ceiling: AutomationCeiling, answer: (ctx: RequestContext, body: unknown) => Promise<unknown>, variants?: readonly ActionVariant[]): RouteDefinition
+    private Post(pattern: string, actionId: string, ceiling: AutomationCeiling, answer: (ctx: RequestContext, body: unknown) => Promise<unknown>, variants?: readonly ActionVariant[], sensitive?: readonly string[]): RouteDefinition
     {
         return {
             Method: HttpMethod.Post,
@@ -238,6 +238,7 @@ export class StaffApiRoutes
             ActionId: actionId,
             Ceiling: ceiling,
             ...(variants === undefined ? {} : { Variants: variants }),
+            ...(sensitive === undefined ? {} : { Sensitive: sensitive }),
             BodyLimit: StaffApiRoutes.BodyLimit,
             Handler: async ctx => ctx.WriteJson(StaffApiRoutes.StatusOk, await answer(ctx, (await ctx.ReadJson()) ?? {})),
         }
