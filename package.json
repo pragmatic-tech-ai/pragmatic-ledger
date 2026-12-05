@@ -29,5 +29,8 @@
     "@types/node": "^22.20.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.0"
+  },
+  "overrides": {
+    "@pragmatic-tech-ai/mural": "0.69.0"
   }
 }

@@ -3,8 +3,10 @@
 # The image carries its component descriptor at /pragmatic/component.json and the descriptor's digest as the label
 # ai.pragmatic-tech.component.digest. The label value must be known when the build starts, so the digest is computed
 # first (`npm run component:digest`, or docker/build-image.sh) and passed as COMPONENT_DIGEST; the build emits the
-# descriptor and refuses one that does not hash to it. Packages come from GitHub Packages: pass an .npmrc with a
-# read:packages token as the build secret `npmrc`.
+# descriptor and refuses one that does not hash to it. Packages come from GitHub Packages: pass an .npmrc with the
+# @pragmatic-tech-ai registry mapping and a read:packages token as the build secret `npmrc`. The repository's own
+# .npmrc (which reads the CI_TOKEN env var) is kept out of the build context by .dockerignore, so the build authenticates
+# only through that secret.
 # Runs as uid 10001, writes nothing (works with a read-only root filesystem), listens on 8080 (mesh: staff UI, its
 # API, the ledger internal API) and 8081 (public: the Paddle webhook alone).
 
@@ -14,7 +16,7 @@ ARG NODE_IMAGE=node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302d
 FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 ARG COMPONENT_DIGEST
 WORKDIR /src
-COPY package.json package-lock.json .npmrc ./
+COPY package.json package-lock.json ./
 COPY packages/pragmatic-commerce-paddle/package.json packages/pragmatic-commerce-paddle/
 COPY server/package.json server/
 COPY ui/package.json ui/
@@ -32,7 +34,7 @@ RUN npm run build \
 # prebuilt binary for the image's architecture). No install script runs.
 FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
-COPY package.json package-lock.json .npmrc ./
+COPY package.json package-lock.json ./
 COPY packages/pragmatic-commerce-paddle/package.json packages/pragmatic-commerce-paddle/
 COPY server/package.json server/
 COPY ui/package.json ui/

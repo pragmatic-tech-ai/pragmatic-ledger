@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
-    "@pragmatic-tech-ai/mural": "0.67.2",
-    "@pragmatic-tech-ai/pragmatic-app-shell": "0.18.0",
+    "@pragmatic-tech-ai/mural": "0.69.0",
+    "@pragmatic-tech-ai/pragmatic-app-shell": "0.38.0",
     "@pragmatic-tech-ai/todl-runtime": "0.7.1",
     "vite": "^8.0.0"
   }
