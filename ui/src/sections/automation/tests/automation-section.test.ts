@@ -117,6 +117,19 @@ describe('AutomationPageViewModel', () =>
         assert.match(page.ProblemsText, /level above ceiling/)
     })
 
+    it('notifies the lifetime bindings when a reload replaces them, so the view shows the loaded values', async () =>
+    {
+        const fx = new PolicyServer() // ticket 1 day, pending 7 days — different from the ctor default (1 hour)
+        const page = new AutomationPageViewModel(fx.Host)
+        const seen: string[] = []
+        page.PropertyChanged('TicketLifetime').subscribe(() => seen.push('TicketLifetime'))
+        page.PropertyChanged('PendingLifetime').subscribe(() => seen.push('PendingLifetime'))
+        await page.Refresh()
+        assert.ok(seen.includes('TicketLifetime'), 'the ticket lifetime binding is notified on reload')
+        assert.ok(seen.includes('PendingLifetime'), 'the pending lifetime binding is notified on reload')
+        assert.equal(page.TicketLifetime.Unit, 'days')
+    })
+
     it('shows who last changed the policy in the footer', async () =>
     {
         const fx = new PolicyServer([], { updatedBy: 'ann@pragmatic-tech.ai', updatedAt: '2026-12-05T09:30:00.000Z' })

@@ -41,6 +41,8 @@ export class AutomationPageViewModel extends PageViewModel
     private static readonly EnabledLabelProperty = 'EnabledLabel'
     private static readonly ToggleLabelProperty = 'ToggleLabel'
     private static readonly CanSaveProperty = 'CanSave'
+    private static readonly TicketLifetimeProperty = 'TicketLifetime'
+    private static readonly PendingLifetimeProperty = 'PendingLifetime'
     private static readonly OnLabel = 'On'
     private static readonly OffLabel = 'Off'
     private static readonly TurnOffLabel = 'Turn off'
@@ -292,16 +294,21 @@ export class AutomationPageViewModel extends PageViewModel
         this.RaisePropertyChanged(AutomationPageViewModel.ToggleLabelProperty, undefined, this.ToggleLabel)
     }
 
+    // Replaces a lifetime input (on load) and notifies the binding, so the view rebinds to the loaded instance rather
+    // than keeping the constructor's default; the save guard CanSave is re-evaluated too.
     private SetLifetime(isTicket: boolean, next: LifetimeInputViewModel): void
     {
         if (isTicket)
         {
             this.ticket = next
+            this.RaisePropertyChanged(AutomationPageViewModel.TicketLifetimeProperty, undefined, next)
         }
         else
         {
             this.pending = next
+            this.RaisePropertyChanged(AutomationPageViewModel.PendingLifetimeProperty, undefined, next)
         }
+        this.RaisePropertyChanged(AutomationPageViewModel.CanSaveProperty, undefined, this.CanSave)
     }
 
     private SetFooter(policy: AutomationPolicyDto): void
