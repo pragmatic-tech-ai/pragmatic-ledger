@@ -1,5 +1,5 @@
 import { AutomationCeiling, BadRequestProblem, HttpMethod, JsonFields, RouteAuth } from '@pragmatic-tech-ai/pragmatic-app-host'
-import type { IAuditRepository, RequestContext, RouteDefinition, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
+import type { ActionProbe, ActionVariant, IAuditRepository, RequestContext, RouteDefinition, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { CentralLoginSubject, ClientKinds, EntitlementLimits } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { PaddleReference } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import type { LedgerService } from '../ledger/ledger-service.js'
@@ -39,13 +39,17 @@ export class StaffApiRoutes
     public static readonly BodyLimit = 32 * 1024
     private static readonly AuditLimit = 200
     // Automation-catalogue action ids (ledger.<area>.<verb>). Most staff mutations are Supervised (delegable, but the
-    // human step — chat go-ahead or async approval — is required). ActionAdminAdd is payload-discriminated (subject-bind
-    // vs pending invite); it takes the worst-case reachable ceiling None as a single static value in this lane (Plan C
-    // body-discriminates it). See the agentic-identities design §5.2/§12 and the plan's fail-closed rule.
+    // human step — chat go-ahead or async approval — is required). ActionAdminAdd is payload-discriminated (design §5.2,
+    // the staff-account line): the None fallback splits into ledger.admin.invite (no Subject — create-and-invite, the
+    // invitee proves their own email at the central login, so Supervised) and ledger.admin.bind-subject (a Subject is
+    // present — binding a raw subject hands a third party customer-admin power directly, so None). A malformed or
+    // missing body resolves to the None fallback (fail-closed).
     private static readonly ActionClientCreate = 'ledger.client.create'
     private static readonly ActionClientHold = 'ledger.client.hold'
     private static readonly ActionClientRelease = 'ledger.client.release'
     private static readonly ActionAdminAdd = 'ledger.admin.add'
+    private static readonly ActionAdminInvite = 'ledger.admin.invite'
+    private static readonly ActionAdminBindSubject = 'ledger.admin.bind-subject'
     private static readonly ActionAdminRemove = 'ledger.admin.remove'
     private static readonly ActionAdminRemovePending = 'ledger.admin.remove-pending'
     private static readonly ActionPersonAdd = 'ledger.person.add'
@@ -102,7 +106,7 @@ export class StaffApiRoutes
                 const client = await this.ledger.CreateClient(fields.Enum(StaffApiRoutes.F.Kind, ClientKinds.All), fields.String(StaffApiRoutes.F.Name, { Max: ClientKinds.MaxNameLength }))
                 return StaffViews.Detail(await this.ledger.Detail(client.ClientId))
             }),
-            this.ClientPost(P.Admins, StaffApiRoutes.ActionAdminAdd, AutomationCeiling.None, async (clientId, body) => this.AddAdmin(clientId, body)),
+            this.ClientPost(P.Admins, StaffApiRoutes.ActionAdminAdd, AutomationCeiling.None, async (clientId, body) => this.AddAdmin(clientId, body), StaffApiRoutes.AdminAddVariants()),
             this.ClientPost(P.RemoveAdmin, StaffApiRoutes.ActionAdminRemove, AutomationCeiling.Supervised, async (clientId, body) =>
             {
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Issuer, StaffApiRoutes.F.Subject])
@@ -224,7 +228,7 @@ export class StaffApiRoutes
         }
     }
 
-    private Post(pattern: string, actionId: string, ceiling: AutomationCeiling, answer: (ctx: RequestContext, body: unknown) => Promise<unknown>): RouteDefinition
+    private Post(pattern: string, actionId: string, ceiling: AutomationCeiling, answer: (ctx: RequestContext, body: unknown) => Promise<unknown>, variants?: readonly ActionVariant[]): RouteDefinition
     {
         return {
             Method: HttpMethod.Post,
@@ -233,20 +237,41 @@ export class StaffApiRoutes
             AppRole: this.staffRole,
             ActionId: actionId,
             Ceiling: ceiling,
+            ...(variants === undefined ? {} : { Variants: variants }),
             BodyLimit: StaffApiRoutes.BodyLimit,
             Handler: async ctx => ctx.WriteJson(StaffApiRoutes.StatusOk, await answer(ctx, (await ctx.ReadJson()) ?? {})),
         }
     }
 
     /** A change to one client, answered with the client's detail. */
-    private ClientPost(pattern: string, actionId: string, ceiling: AutomationCeiling, change: (clientId: string, body: unknown, ctx: RequestContext) => Promise<void>): RouteDefinition
+    private ClientPost(pattern: string, actionId: string, ceiling: AutomationCeiling, change: (clientId: string, body: unknown, ctx: RequestContext) => Promise<void>, variants?: readonly ActionVariant[]): RouteDefinition
     {
         return this.Post(pattern, actionId, ceiling, async (ctx, body) =>
         {
             const clientId = ctx.Param(StaffApiRoutes.ClientIdParam)
             await change(clientId, body, ctx)
             return StaffViews.Detail(await this.ledger.Detail(clientId))
-        })
+        }, variants)
+    }
+
+    /** The discriminated actions on POST .../admins (design §5.2): a non-blank Subject binds a raw central-login
+     *  subject (None); its absence is create-and-invite (Supervised). Order matters — bind-subject is tried first, so a
+     *  body with a Subject never resolves to the delegable invite. A missing or non-object body resolves to neither,
+     *  falling back to the route's own None. */
+    private static AdminAddVariants(): readonly ActionVariant[]
+    {
+        return [
+            { ActionId: StaffApiRoutes.ActionAdminBindSubject, Ceiling: AutomationCeiling.None, Applies: probe => StaffApiRoutes.HasSubject(probe) },
+            { ActionId: StaffApiRoutes.ActionAdminInvite, Ceiling: AutomationCeiling.Supervised, Applies: probe => probe.Body !== undefined && !StaffApiRoutes.HasSubject(probe) },
+        ]
+    }
+
+    /** True when the body carries a non-blank string Subject — the same discriminator AddAdmin reads to choose the
+     *  bind path over the pending-invite path. */
+    private static HasSubject(probe: ActionProbe): boolean
+    {
+        const subject = probe.Body?.[StaffApiRoutes.F.Subject]
+        return typeof subject === 'string' && subject.trim().length > 0
     }
 
     private static PositiveOrNullValue(value: unknown, path: string): number | null

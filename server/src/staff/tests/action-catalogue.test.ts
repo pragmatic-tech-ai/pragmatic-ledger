@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { AutomationCeiling, AutomationEndpoint, AutomationGate, CatalogueConsole, InMemoryApprovalRepository, InMemoryAutomationPolicyRepository, RouteCatalogue, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
-import type { CatalogueEntry, IAuditRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
+import type { ActionProbe, CatalogueEntry, IAuditRepository, Route } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { StaffApiRoutes } from '../staff-api-routes.js'
 import type { LedgerService } from '../../ledger/ledger-service.js'
 
@@ -17,14 +17,35 @@ class Fixture
     private static readonly StaffRole = 'staff'
     private static readonly Issuer = 'https://login.pragmatic-tech.ai'
     private static readonly AddAdminId = 'ledger.admin.add'
+    private static readonly InviteId = 'ledger.admin.invite'
+    private static readonly BindSubjectId = 'ledger.admin.bind-subject'
+    private static readonly SubjectField = 'Subject'
+    private static readonly IssuerField = 'Issuer'
+    private static readonly EmailField = 'Email'
 
     public static get AddAdmin(): string { return Fixture.AddAdminId }
+    public static get Invite(): string { return Fixture.InviteId }
+    public static get BindSubject(): string { return Fixture.BindSubjectId }
+
+    public static AddAdminRoute(): Route
+    {
+        const route = Fixture.Table().All().find(r => r.ActionId === Fixture.AddAdminId)
+        assert.notEqual(route, undefined, 'the admin.add route is in the table')
+        return route as Route
+    }
+
+    public static Probe(body: Record<string, unknown> | undefined): ActionProbe
+    {
+        return { Params: new Map([['clientId', 'acme']]), Body: body }
+    }
 
     /** Every ledger action id mapped to its reviewed ceiling: the twelve staff mutations plus the three Bucket-2
      *  automation controls (None), which the gate must keep every service principal out of. */
     public static readonly Expected: ReadonlyMap<string, AutomationCeiling> = new Map([
         ['ledger.client.create', AutomationCeiling.Supervised],
         ['ledger.admin.add', AutomationCeiling.None],
+        ['ledger.admin.invite', AutomationCeiling.Supervised],
+        ['ledger.admin.bind-subject', AutomationCeiling.None],
         ['ledger.admin.remove', AutomationCeiling.Supervised],
         ['ledger.admin.remove-pending', AutomationCeiling.Supervised],
         ['ledger.person.add', AutomationCeiling.Supervised],
@@ -78,8 +99,39 @@ test('the three automation controls are None, so the gate keeps every service pr
     assert.equal(ceilings.get('ledger.automation.approval-refuse'), AutomationCeiling.None)
 })
 
-test('adding an admin is payload-discriminated, so its fallback takes the worst-case None ceiling', () =>
+test('admin.add is split: the catalogue lists the None fallback and both variants (invite Supervised, bind-subject None)', () =>
 {
-    const entry = RouteCatalogue.Of(Fixture.Table().All()).find(e => e.ActionId === Fixture.AddAdmin)
-    assert.equal(entry?.Ceiling, AutomationCeiling.None)
+    const entries = RouteCatalogue.Of(Fixture.Table().All())
+    const add = entries.find(e => e.ActionId === Fixture.AddAdmin)
+    const invite = entries.find(e => e.ActionId === Fixture.Invite)
+    const bind = entries.find(e => e.ActionId === Fixture.BindSubject)
+    assert.equal(add?.Ceiling, AutomationCeiling.None)
+    assert.equal(add?.Variant, false)
+    assert.equal(invite?.Ceiling, AutomationCeiling.Supervised)
+    assert.equal(invite?.Variant, true)
+    assert.equal(bind?.Ceiling, AutomationCeiling.None)
+    assert.equal(bind?.Variant, true)
+})
+
+test('Resolve picks bind-subject (None) when Subject is a non-blank string', () =>
+{
+    const resolved = RouteCatalogue.Resolve(Fixture.AddAdminRoute(), Fixture.Probe({ Subject: 'central|abc', Issuer: 'https://login.pragmatic-tech.ai', Email: 'a@b.test' }))
+    assert.deepEqual(resolved, { ActionId: Fixture.BindSubject, Ceiling: AutomationCeiling.None })
+})
+
+test('Resolve picks invite (Supervised) when Subject is null, blank or absent (a body object)', () =>
+{
+    const nulled = RouteCatalogue.Resolve(Fixture.AddAdminRoute(), Fixture.Probe({ Subject: null, Issuer: 'https://login.pragmatic-tech.ai', Email: 'a@b.test' }))
+    const blank = RouteCatalogue.Resolve(Fixture.AddAdminRoute(), Fixture.Probe({ Subject: '   ', Issuer: 'https://login.pragmatic-tech.ai', Email: 'a@b.test' }))
+    const absent = RouteCatalogue.Resolve(Fixture.AddAdminRoute(), Fixture.Probe({ Issuer: 'https://login.pragmatic-tech.ai', Email: 'a@b.test' }))
+    for (const resolved of [nulled, blank, absent])
+    {
+        assert.deepEqual(resolved, { ActionId: Fixture.Invite, Ceiling: AutomationCeiling.Supervised })
+    }
+})
+
+test('Resolve falls back to admin.add (None) when there is no body (or a non-object body, which the gate probes as absent)', () =>
+{
+    const resolved = RouteCatalogue.Resolve(Fixture.AddAdminRoute(), Fixture.Probe(undefined))
+    assert.deepEqual(resolved, { ActionId: Fixture.AddAdmin, Ceiling: AutomationCeiling.None })
 })
