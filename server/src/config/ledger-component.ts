@@ -77,6 +77,7 @@ export class LedgerComponent
     public static readonly RealmClientIdSetting = new LedgerSetting(LedgerOption.Realm, 'clientId', SettingType.String, 'PRAGMATIC_LEDGER_REALM_CLIENT_ID', 'The ledger client id at the realm.', true)
     public static readonly RealmClientSecretSetting = new LedgerSetting(LedgerOption.Realm, 'clientSecret', SettingType.String, 'PRAGMATIC_LEDGER_REALM_CLIENT_SECRET_FILE', 'The ledger client secret at the realm (a mounted secret file).', true, true)
     public static readonly RealmSessionTokenKeySetting = new LedgerSetting(LedgerOption.Realm, 'sessionTokenKey', SettingType.String, 'PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE', 'The key the staff sign-in tokens are sealed under beside each session (a mounted secret file, at least 32 bytes): sign-out sends the ID token to the realm as id_token_hint, so the realm ends its single sign-on session too.', true, true)
+    public static readonly RealmServiceAudienceSetting = new LedgerSetting(LedgerOption.Realm, 'serviceAudience', SettingType.String, 'PRAGMATIC_LEDGER_SERVICE_AUDIENCE', 'The audience a realm service access token for the ledger must carry (the coordinator service account the automation gate accepts): the ledger resource, default the component name.', false, false, LedgerComponent.Name)
     public static readonly CentralIssuerSetting = new LedgerSetting(LedgerOption.Central, 'issuer', SettingType.Url, 'PRAGMATIC_LEDGER_CENTRAL_ISSUER', 'Issuer of the central login (the central realm).', false, false, LedgerComponent.CentralIssuer)
     public static readonly CentralAudienceSetting = new LedgerSetting(LedgerOption.Central, 'audience', SettingType.String, 'PRAGMATIC_LEDGER_CENTRAL_AUDIENCE', 'Audience of the central-login ID tokens the ledger receives (the personal cabinet client id at the central realm).', false, false, LedgerComponent.CabinetClientId)
     public static readonly CentralLedgerApiSecretSetting = new LedgerSetting(LedgerOption.Central, 'ledgerApiSecret', SettingType.String, 'PRAGMATIC_LEDGER_API_SECRET_FILE', 'The shared secret of the personal cabinet to ledger link (a mounted secret file, at least 32 bytes).', true, true)
@@ -102,6 +103,7 @@ export class LedgerComponent
         LedgerComponent.RealmClientIdSetting,
         LedgerComponent.RealmClientSecretSetting,
         LedgerComponent.RealmSessionTokenKeySetting,
+        LedgerComponent.RealmServiceAudienceSetting,
         LedgerComponent.CentralIssuerSetting,
         LedgerComponent.CentralAudienceSetting,
         LedgerComponent.CentralLedgerApiSecretSetting,

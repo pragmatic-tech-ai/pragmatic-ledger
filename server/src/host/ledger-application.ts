@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AppHost, AppHostConfig, AuditTrail, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SessionTokenRetention, SessionTokenVault, SqlAuditRepository, SqlSessionRepository, SqlSessionTokenRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { AppHost, AppHostConfig, AuditTrail, AutomationCeiling, AutomationEndpoint, AutomationGate, CatalogueConsole, HttpMethod, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SessionTokenRetention, SessionTokenVault, SqlApprovalRepository, SqlAuditRepository, SqlAutomationPolicyRepository, SqlSessionRepository, SqlSessionTokenRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { PaddleApiKey, PaddleClient, PaddleWebhookSignature } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import type { IPaddleHttp } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import { CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
@@ -13,6 +13,7 @@ import { PostgresPoolFactory } from '@pragmatic-tech-ai/pragmatic-realm-custom'
 import type { ISqlSession } from '@pragmatic-tech-ai/todl'
 import { LedgerComponent } from '../config/ledger-component.js'
 import type { LedgerSettings } from '../config/ledger-settings.js'
+import { LedgerServiceBearer, LedgerServiceBearerSettings } from './ledger-service-bearer.js'
 import { LedgerApiService } from '../ledger/ledger-api-service.js'
 import { LedgerService } from '../ledger/ledger-service.js'
 import { PendingAdminBindingVerifier } from '../ledger/pending-admin-binding-verifier.js'
@@ -59,6 +60,10 @@ export class LedgerApplication
      *  UI shows its sign-in page there instead of going straight back to the realm. */
     public static readonly SignedOutPath = '/signed-out'
     private static readonly CallbackPath = '/auth/oidc/callback'
+    /** The sign-out route app-host's OidcLoginEndpoint registers (SessionEndpoint's default): a mutation, so it carries
+     *  a catalogue id. Ending one's own session is fully delegable — ceiling Autonomous. */
+    private static readonly LogoutPath = '/api/logout'
+    private static readonly ActionLogout = 'ledger.session.logout'
     private static readonly DiscoverySuffix = '/.well-known/openid-configuration'
     private static readonly TrailingSlash = /\/+$/
     private static readonly HttpsProtocol = 'https:'
@@ -124,16 +129,23 @@ export class LedgerApplication
             // The tokens are kept for the logout's id_token_hint alone: no access or refresh token is ever sealed.
             IdTokenOnly: true,
         })
-        const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }), retention)
+        // The automation gate and the realm service bearer are always wired: a service principal (the coordinator's
+        // realm service account) runs Autonomous actions, queues Supervised ones for a staff approval, and is refused
+        // None ones; a staff human (cookie session) is never touched by the gate. The staff realm that signs staff in
+        // is the same realm that issues the service token, so the bearer rides the realm HTTP seam.
+        const automation = new AutomationGate(await SqlAutomationPolicyRepository.Open(session), await SqlApprovalRepository.Open(session))
+        const serviceBearer = new LedgerServiceBearer(LedgerServiceBearerSettings.Of(settings, seams.RealmHttp))
+        const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }), retention, serviceBearer)
 
         const routes = new RouteTable()
-        new OidcLoginEndpoint(relyingParty, realm, gate, { PostLogoutRedirectUri: new URL(A.SignedOutPath, publicUrl).toString(), SignOut: { Log: A.Log } }).Register(routes)
+        A.MountSignIn(routes, new OidcLoginEndpoint(relyingParty, realm, gate, { PostLogoutRedirectUri: new URL(A.SignedOutPath, publicUrl).toString(), SignOut: { Log: A.Log } }))
         new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole, settings.CentralIssuer).MountOn(routes)
-        new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers).MountOn(routes)
+        A.MountInternalApi(routes, new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers))
+        new AutomationEndpoint(automation, { Console: CatalogueConsole.Ledger, Resolver: { AppRole: LedgerComponent.StaffRole } }).Register(routes)
         const problems = new ProblemMapper(A.Log)
         const main = new AppHost(
             new AppHostConfig({ AllowedHosts: [publicUrl.hostname, ...settings.AllowedHosts], TrustedProxy: settings.TrustedProxy }),
-            { Routes: routes, Sessions: gate, Audit: new AuditTrail(auditRepository), Bundle: MuralBundle.Load(A.BundleRoot(seams.BundleRoot)), Problems: problems })
+            { Routes: routes, Sessions: gate, Audit: new AuditTrail(auditRepository), Bundle: MuralBundle.Load(A.BundleRoot(seams.BundleRoot)), Problems: problems, Automation: automation })
 
         const hooks = new PaddleWebhookEndpoint(signature, ledger).MountOn(new RouteTable())
         const webhooks = new AppHost(new AppHostConfig({ AllowedHosts: settings.WebhookHosts, TrustedProxy: settings.TrustedProxy }), { Routes: hooks, Problems: problems })
@@ -161,6 +173,34 @@ export class LedgerApplication
     private static Log(...parts: unknown[]): void
     {
         console.error(LedgerApplication.LogPrefix, ...parts)
+    }
+
+    /** Registers the OIDC sign-in surface, cataloguing its one mutation (POST /api/logout) so the always-on gate's
+     *  completeness check passes. The endpoint offers no catalogue tag, so its routes are registered into a scratch
+     *  table and re-homed, the logout route carrying ledger.session.logout / Autonomous. */
+    private static MountSignIn(routes: RouteTable, endpoint: OidcLoginEndpoint): void
+    {
+        const scratch = new RouteTable()
+        endpoint.Register(scratch)
+        for (const route of scratch.All())
+        {
+            const definition = route.Definition
+            routes.Add(definition.Method === HttpMethod.Post && definition.Pattern === LedgerApplication.LogoutPath
+                ? { ...definition, ActionId: LedgerApplication.ActionLogout, Ceiling: AutomationCeiling.Autonomous }
+                : definition)
+        }
+    }
+
+    /** Mounts the ledger internal API (the shared-secret, machine-to-machine customer calls). These are Public POST
+     *  mutations but carry no service session (HMAC / central-login only), so the automation gate can never govern
+     *  them; they stay outside the console catalogue, as they are today, flagged Reads to escape the completeness
+     *  check the gate turns on. */
+    private static MountInternalApi(routes: RouteTable, api: LedgerApiRoutes): void
+    {
+        for (const definition of api.Definitions())
+        {
+            routes.Add({ ...definition, Reads: true })
+        }
     }
 
     private static BundleRoot(root: string | undefined): string

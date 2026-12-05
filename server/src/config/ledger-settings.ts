@@ -102,6 +102,7 @@ export class LedgerSettings
     public get RealmClientId(): string { return this.Text(LedgerComponent.RealmClientIdSetting) }
     public get RealmClientSecretFile(): string { return this.Text(LedgerComponent.RealmClientSecretSetting) }
     public get SessionTokenKeyFile(): string { return this.Text(LedgerComponent.RealmSessionTokenKeySetting) }
+    public get ServiceAudience(): string { return this.Text(LedgerComponent.RealmServiceAudienceSetting) }
     public get CentralIssuer(): string { return this.Text(LedgerComponent.CentralIssuerSetting) }
     public get CentralAudience(): string { return this.Text(LedgerComponent.CentralAudienceSetting) }
     public get LedgerApiSecretFile(): string { return this.Text(LedgerComponent.CentralLedgerApiSecretSetting) }
