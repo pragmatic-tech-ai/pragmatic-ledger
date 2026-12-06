@@ -34,10 +34,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: GitHub Packages token
-        env:
-          PACKAGES_TOKEN: ${{ secrets.CI_TOKEN }}
-        run: echo "//npm.pkg.github.com/:_authToken=${PACKAGES_TOKEN}" >> ~/.npmrc
       - name: Install (the repository .npmrc reads CI_TOKEN)
         env:
           CI_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -52,10 +48,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - name: GitHub Packages token
+      - name: Docker build secret (an .npmrc carrying CI_TOKEN)
         env:
-          PACKAGES_TOKEN: ${{ secrets.CI_TOKEN }}
-        run: echo "//npm.pkg.github.com/:_authToken=${PACKAGES_TOKEN}" >> ~/.npmrc
+          CI_TOKEN: ${{ secrets.CI_TOKEN }}
+        run: |
+          echo '@pragmatic-tech-ai:registry=https://npm.pkg.github.com' > ~/.npmrc
+          echo "//npm.pkg.github.com/:_authToken=${CI_TOKEN}" >> ~/.npmrc
       - name: Install (the repository .npmrc reads CI_TOKEN)
         env:
           CI_TOKEN: ${{ secrets.CI_TOKEN }}
