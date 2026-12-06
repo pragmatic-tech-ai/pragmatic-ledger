@@ -38,7 +38,10 @@ jobs:
         env:
           PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: echo "//npm.pkg.github.com/:_authToken=${PACKAGES_TOKEN}" >> ~/.npmrc
-      - run: npm ci --no-audit --no-fund
+      - name: Install (the repository .npmrc reads CI_TOKEN)
+        env:
+          CI_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run typecheck
 
@@ -53,7 +56,10 @@ jobs:
         env:
           PACKAGES_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: echo "//npm.pkg.github.com/:_authToken=${PACKAGES_TOKEN}" >> ~/.npmrc
-      - run: npm ci --no-audit --no-fund
+      - name: Install (the repository .npmrc reads CI_TOKEN)
+        env:
+          CI_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
+        run: npm ci --no-audit --no-fund
       - run: npm run build -w packages/pragmatic-commerce-paddle && npm run build -w server
       - id: component
         run: echo "digest=$(npm run --silent component:digest)" >> "$GITHUB_OUTPUT"
