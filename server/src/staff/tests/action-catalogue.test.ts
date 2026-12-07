@@ -14,7 +14,7 @@ import { LedgerApiRoutes } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
  * asserts over it, so a staff mutation added later with no id/ceiling breaks the build. The Paddle webhook (its own
  * public HMAC AppHost) is composed elsewhere. The table is built through the same mount steps LedgerApplication.Compose
  * uses (sign-in with the re-homed logout, the staff routes, the internal API flagged Reads, the automation endpoint),
- * so a route mounted only in production cannot escape the checks.
+ * so every route those steps mount is under the checks (a new mount step added to Compose must be added here too).
  */
 class Fixture
 {
