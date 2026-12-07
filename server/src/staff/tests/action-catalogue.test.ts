@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AutomationCeiling, AutomationEndpoint, AutomationGate, CatalogueConsole, InMemoryApprovalRepository, InMemoryAutomationPolicyRepository, RouteCatalogue, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { AutomationCeiling, AutomationEndpoint, AutomationGate, CatalogueConsole, InMemoryApprovalRepository, InMemoryAutomationPolicyRepository, RoleRef, RouteCatalogue, RouteRoleActionCatalogue, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
 import type { ActionProbe, CatalogueEntry, IAuditRepository, Route } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { StaffApiRoutes } from '../staff-api-routes.js'
 import type { LedgerService } from '../../ledger/ledger-service.js'
+import { LedgerComponent } from '../../config/ledger-component.js'
 
 /**
  * The ledger console's mutating routes — the staff API plus the automation endpoint the gate wires — form a complete
@@ -16,6 +17,7 @@ class Fixture
 {
     private static readonly StaffRole = 'staff'
     private static readonly Issuer = 'https://login.pragmatic-tech.ai'
+    private static readonly CreateClientId = 'ledger.client.create'
     private static readonly AddAdminId = 'ledger.admin.add'
     private static readonly InviteId = 'ledger.admin.invite'
     private static readonly BindSubjectId = 'ledger.admin.bind-subject'
@@ -23,6 +25,7 @@ class Fixture
     private static readonly IssuerField = 'Issuer'
     private static readonly EmailField = 'Email'
 
+    public static get CreateClient(): string { return Fixture.CreateClientId }
     public static get AddAdmin(): string { return Fixture.AddAdminId }
     public static get Invite(): string { return Fixture.InviteId }
     public static get BindSubject(): string { return Fixture.BindSubjectId }
@@ -134,4 +137,22 @@ test('Resolve falls back to admin.add (None) when there is no body (or a non-obj
 {
     const resolved = RouteCatalogue.Resolve(Fixture.AddAdminRoute(), Fixture.Probe(undefined))
     assert.deepEqual(resolved, { ActionId: Fixture.AddAdmin, Ceiling: AutomationCeiling.None })
+})
+
+test('every catalogued action is reachable by an enumerated role', () =>
+{
+    assert.doesNotThrow(() => RouteRoleActionCatalogue.AssertComplete(Fixture.Table().All()))
+})
+
+test('the role→action projection names the staff role with its actions', () =>
+{
+    const staff = RoleRef.ApplicationRole(LedgerComponent.StaffRole)
+    const set = RouteRoleActionCatalogue.Of(Fixture.Table().All()).All().find(s => s.Role.Equals(staff))
+    assert.notEqual(set, undefined, 'the staff role is in the projection')
+    const variantIds = RouteCatalogue.Of(Fixture.Table().All()).filter(e => e.Variant).map(e => e.ActionId)
+    assert.ok(variantIds.length > 0, 'the table carries the admin.add variants')
+    for (const id of [Fixture.CreateClient, Fixture.AddAdmin, ...variantIds])
+    {
+        assert.ok(set?.Actions.includes(id), `staff reaches ${id}`)
+    }
 })
