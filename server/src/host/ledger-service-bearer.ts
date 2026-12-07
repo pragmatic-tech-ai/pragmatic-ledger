@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import {
@@ -48,7 +49,9 @@ export class LedgerServiceBearerSettings
  * grants (by bare name, as the OIDC sign-in keeps them), marked a service principal, and NO email, so the audit names
  * it `agent:<id>` and never the owner. A request bearing no service token (no/other `authorization`, an unverifiable
  * token, or a token whose `pragmatic_principal` is not `service`) yields null, so the gate falls through to its cookie
- * path.
+ * path. Only a bearer that is a JWT whose JOSE header says `typ: at+jwt` is a service-token candidate and goes to the
+ * realm: the cabinet's opaque link secret and a customer ID token are never sent there, so an unreachable staff realm
+ * cannot fail their calls.
  */
 export class LedgerServiceBearer implements IServiceTokenAuthenticator
 {
@@ -63,6 +66,11 @@ export class LedgerServiceBearer implements IServiceTokenAuthenticator
     private static readonly ExpiresAtClaim = 'exp'
     private static readonly JwtIdClaim = 'jti'
     private static readonly MsPerSecond = 1000
+    private static readonly JwtSegments = 3
+    private static readonly SegmentSeparator = '.'
+    private static readonly TypeHeader = 'typ'
+    private static readonly MediaTypePrefix = 'application/'
+    private static readonly Base64Url = 'base64url'
 
     private readonly verifier: RealmTokenVerifier
     private readonly resource: string
@@ -84,7 +92,7 @@ export class LedgerServiceBearer implements IServiceTokenAuthenticator
     public async Authenticate(req: IncomingMessage): Promise<SessionRecord | null>
     {
         const token = LedgerServiceBearer.BearerToken(req)
-        if (token === null)
+        if (token === null || !LedgerServiceBearer.IsServiceTokenCandidate(token))
         {
             return null
         }
@@ -118,6 +126,32 @@ export class LedgerServiceBearer implements IServiceTokenAuthenticator
         }
         const token = value.slice(LedgerServiceBearer.BearerPrefix.length).trim()
         return token.length === 0 ? null : token
+    }
+
+    /** True when the bearer is a JWT whose JOSE header carries `typ: at+jwt` (or `application/at+jwt`), read without
+     *  verification: only such a token is worth the realm's keys. An opaque secret or another JWT type is not. */
+    public static IsServiceTokenCandidate(token: string): boolean
+    {
+        const segments = token.split(LedgerServiceBearer.SegmentSeparator)
+        if (segments.length !== LedgerServiceBearer.JwtSegments)
+        {
+            return false
+        }
+        try
+        {
+            const header: unknown = JSON.parse(Buffer.from(segments[0] as string, LedgerServiceBearer.Base64Url).toString())
+            const type = typeof header === 'object' && header !== null ? (header as Record<string, unknown>)[LedgerServiceBearer.TypeHeader] : undefined
+            if (typeof type !== 'string')
+            {
+                return false
+            }
+            const bare = type.toLowerCase().startsWith(LedgerServiceBearer.MediaTypePrefix) ? type.slice(LedgerServiceBearer.MediaTypePrefix.length) : type
+            return bare.toLowerCase() === LedgerServiceBearer.TokenType
+        }
+        catch
+        {
+            return false
+        }
     }
 
     private static StripServicePrefix(subject: string): string

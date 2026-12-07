@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type { IncomingMessage } from 'node:http'
 import { AutomationPrincipal } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { RealmRoleClaims } from '@pragmatic-tech-ai/pragmatic-identity'
+import type { IHttpClient } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
 import { FakeOidcHttpClient, FakeOidcIdp } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc/testing'
 import { LedgerServiceBearer, LedgerServiceBearerSettings } from '../ledger-service-bearer.js'
 
@@ -44,6 +45,25 @@ class Fixture
             pragmatic_principal: 'service',
             app_roles: { [Fixture.Resource]: [Fixture.StaffRole] },
         }
+    }
+}
+
+/** A staff realm that cannot be reached: every call fails and is counted. */
+class UnreachableRealm implements IHttpClient
+{
+    private static readonly Down = 'connect ECONNREFUSED (the staff realm is down)'
+    public Calls = 0
+
+    public GetJson(): Promise<unknown>
+    {
+        this.Calls++
+        return Promise.reject(new Error(UnreachableRealm.Down))
+    }
+
+    public PostForm(): Promise<unknown>
+    {
+        this.Calls++
+        return Promise.reject(new Error(UnreachableRealm.Down))
     }
 }
 
@@ -112,5 +132,38 @@ describe('LedgerServiceBearer', () =>
         const person = { ...Fixture.ServiceClaims(), pragmatic_principal: 'person' }
         assert.equal(await bearer.Authenticate(Fixture.Request(Fixture.BearerPrefix + await idp.MintIdToken(noPrincipal, { typ: Fixture.TokenType }))), null)
         assert.equal(await bearer.Authenticate(Fixture.Request(Fixture.BearerPrefix + await idp.MintIdToken(person, { typ: Fixture.TokenType }))), null)
+    })
+
+    it('never asks an unreachable realm about the cabinet link secret or a customer id token: both fall through as null', async () =>
+    {
+        const idp = await FakeOidcIdp.Create(Fixture.Issuer)
+        const realm = new UnreachableRealm()
+        const bearer = new LedgerServiceBearer(new LedgerServiceBearerSettings(idp.Issuer, idp.DiscoveryUrl, Fixture.Resource, undefined, realm))
+        const linkSecret = 'ql5Yb3sVJx0m9q2r8T1uVwXyZaBcDeFgHiJkLmNoPq'
+        const idToken = await idp.MintIdToken(Fixture.ServiceClaims())
+        assert.equal(await bearer.Authenticate(Fixture.Request(Fixture.BearerPrefix + linkSecret)), null)
+        assert.equal(await bearer.Authenticate(Fixture.Request(Fixture.BearerPrefix + idToken)), null)
+        assert.equal(await bearer.Authenticate(Fixture.Request(Fixture.BearerPrefix + 'a.b.c')), null)
+        assert.equal(realm.Calls, 0)
+    })
+
+    it('still surfaces an unreachable realm for a genuine at+jwt service token (an outage is not an anonymous request)', async () =>
+    {
+        const idp = await FakeOidcIdp.Create(Fixture.Issuer)
+        const realm = new UnreachableRealm()
+        const bearer = new LedgerServiceBearer(new LedgerServiceBearerSettings(idp.Issuer, idp.DiscoveryUrl, Fixture.Resource, undefined, realm))
+        const token = await idp.MintIdToken(Fixture.ServiceClaims(), { typ: Fixture.TokenType })
+        await assert.rejects(bearer.Authenticate(Fixture.Request(Fixture.BearerPrefix + token)))
+        assert.ok(realm.Calls > 0)
+    })
+
+    it('takes typ at+jwt and application/at+jwt in any case as a candidate, and nothing else', () =>
+    {
+        const header = (h: object): string => Buffer.from(JSON.stringify(h)).toString('base64url') + '.e30.sig'
+        assert.equal(LedgerServiceBearer.IsServiceTokenCandidate(header({ typ: 'at+jwt' })), true)
+        assert.equal(LedgerServiceBearer.IsServiceTokenCandidate(header({ typ: 'application/AT+JWT' })), true)
+        assert.equal(LedgerServiceBearer.IsServiceTokenCandidate(header({ typ: 'JWT' })), false)
+        assert.equal(LedgerServiceBearer.IsServiceTokenCandidate(header({})), false)
+        assert.equal(LedgerServiceBearer.IsServiceTokenCandidate('opaque-secret'), false)
     })
 })
