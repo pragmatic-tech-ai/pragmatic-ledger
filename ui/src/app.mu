@@ -1,7 +1,8 @@
 // app.mu - the ledger's staff shell.
 //
 // A header (the shell's AppSessionService template from AppShellResources:
-// product name, the signed-in email, Log out), a left navigation of sections,
+// product name, the signed-in email, Log out, and the pending agent-approval
+// badge beside it), a left navigation of sections,
 // and a content region presenting LedgerShellService.Current, the active
 // section's page, through the sections' implicit DataTemplates. LedgerBoot
 // imports this only when there is a session; it initializes
@@ -44,7 +45,18 @@ Application [ Theme = Pragmatic, Scheme = PragmaticDark ] {
         merge AuditResources
 
         DockPanel x:root [ DataContext = $service(LedgerShellService) ] {
-            ContentControl [ DockPanel.Dock = Top, Content = $service(AppSessionService) ]
+            // The header: the session's bar, and beside it (a resolver's shell only)
+            // the agent approvals waiting for staff, hidden at none; its click
+            // brings Approvals forward.
+            DockPanel [ DockPanel.Dock = Top ] {
+                Border [ DockPanel.Dock = Right, DataContext = $PendingApprovals, Fill = @Bg0, Stroke = Pen [ Brush = @Border ],
+                         Padding = (16,8,16,8), Visibility = $IsVisible << ToVisibility ] {
+                    Button [ Variant = Secondary, Command = $OpenCommand ] {
+                        TextBlock [ Text = $Text ]
+                    }
+                }
+                ContentControl [ Content = $service(AppSessionService) ]
+            }
             Border [ DockPanel.Dock = Left, Fill = @Bg0, Stroke = Pen [ Brush = @Border ], Padding = (8,12,8,12) ] {
                 ListBox [ Style = @LedgerTableList, ItemsSource = $Sections, ItemTemplate = @LedgerSectionItemTemplate ]
             }

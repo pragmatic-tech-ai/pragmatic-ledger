@@ -4,8 +4,8 @@ import { LedgerApplication } from './ledger-application.js'
 
 /**
  * The `pragmatic-ledgerd` process: reads its settings (refusing to start, exit 78, when a setting or secret file is
- * missing or malformed), composes the ledger, listens, and on SIGTERM / SIGINT stops cleanly. Resolves with the exit
- * code once it has stopped.
+ * missing or malformed, or the SMTP settings group is partly set), logs whether approval email is on, composes the
+ * ledger, listens, and on SIGTERM / SIGINT stops cleanly. Resolves with the exit code once it has stopped.
  */
 export class LedgerDaemon
 {
@@ -18,6 +18,7 @@ export class LedgerDaemon
     private static readonly StoppingMessage = ' stopping'
     private static readonly FailedPrefix = ' failed to start: '
     private static readonly Colon = ':'
+    private static readonly Space = ' '
 
     public static async Run(env: Readonly<Record<string, string | undefined>>): Promise<number>
     {
@@ -32,6 +33,7 @@ export class LedgerDaemon
             console.error(err instanceof LedgerSettingsError ? err.message : String(err))
             return D.ConfigExitCode
         }
+        console.log(LedgerComponent.Name + D.Space + settings.ApprovalMail.StartupLine)
         let app: LedgerApplication
         try
         {

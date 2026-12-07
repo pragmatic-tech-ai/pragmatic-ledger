@@ -22,6 +22,8 @@ export abstract class PageViewModel extends Observable
     private static readonly StateProperty = 'State'
     private static readonly ErrorTextProperty = 'ErrorText'
     private static readonly CommandErrorTextProperty = 'CommandErrorText'
+    private static readonly NoticeTextProperty = 'NoticeText'
+    private static readonly HasNoticeProperty = 'HasNotice'
     private static readonly IsLoadingProperty = 'IsLoading'
     private static readonly IsEmptyProperty = 'IsEmpty'
     private static readonly IsPopulatedProperty = 'IsPopulated'
@@ -32,6 +34,7 @@ export abstract class PageViewModel extends Observable
     private state = PageState.Loading
     private errorText = PageViewModel.NoText
     private commandErrorText = PageViewModel.NoText
+    private noticeText = PageViewModel.NoText
     private generation = 0
     private busy = false
     private readonly commands: RelayCommand[] = []
@@ -76,6 +79,35 @@ export abstract class PageViewModel extends Observable
     public get CommandErrorText(): string
     {
         return this.commandErrorText
+    }
+
+    // A notice the shell handed this page (e.g. why an approval link opened the list instead of a detail); '' when none.
+    // It stays until the page leaves the content stack.
+    public get NoticeText(): string
+    {
+        return this.noticeText
+    }
+
+    public get HasNotice(): boolean
+    {
+        return this.noticeText.length > 0
+    }
+
+    // Shows `text` as the page's notice.
+    public ShowNotice(text: string): void
+    {
+        const old = this.noticeText
+        if (old === text)
+        {
+            return
+        }
+        const had = this.HasNotice
+        this.noticeText = text
+        this.RaisePropertyChanged(PageViewModel.NoticeTextProperty, old, text)
+        if (had !== this.HasNotice)
+        {
+            this.RaisePropertyChanged(PageViewModel.HasNoticeProperty, had, this.HasNotice)
+        }
     }
 
     // A command is running.

@@ -1,14 +1,61 @@
-import { afterEach, beforeEach, describe, it } from 'node:test'
+import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PgSession } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
 import { SqlTestSessions } from '@pragmatic-tech-ai/pragmatic-realm-adapters/testing'
 import { FakeOidcHttpClient, FakeOidcIdp } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc/testing'
+import type { IMailSender, MailMessage } from '@pragmatic-tech-ai/pragmatic-mail'
 import { LedgerSettings } from '../../config/ledger-settings.js'
 import { LedgerApplication } from '../ledger-application.js'
+
+/** The in-process SMTP sink: records every mail the approval notifier sends (pragmatic-mail's own suite covers SMTP). */
+class MailSink implements IMailSender
+{
+    public readonly Sent: MailMessage[] = []
+
+    public async Send(message: MailMessage): Promise<void>
+    {
+        this.Sent.push(message)
+    }
+
+    /** Resolves once `count` mails were sent, or rejects after `ms`. */
+    public async Until(count: number, ms: number = 2000): Promise<void>
+    {
+        const deadline = Date.now() + ms
+        while (this.Sent.length < count)
+        {
+            if (Date.now() > deadline)
+            {
+                throw new Error('expected ' + count + ' mail(s), got ' + this.Sent.length)
+            }
+            await new Promise(resolve => setTimeout(resolve, 10))
+        }
+    }
+}
+
+/** A loopback port nothing listens on: bound, then closed. */
+class ClosedPort
+{
+    public static async Take(): Promise<number>
+    {
+        const server = createServer()
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+        const port = (server.address() as { port: number }).port
+        await new Promise<void>(resolve => server.close(() => resolve()))
+        return port
+    }
+}
+
+/** What a composition takes beyond the base settings: more environment (the SMTP group) and the mail sink. */
+interface StartOptions
+{
+    Env?: Record<string, string>
+    MailSender?: IMailSender
+}
 
 interface Reply
 {
@@ -58,7 +105,24 @@ class Fixture
     public App!: LedgerApplication
     public Main!: string
 
-    public static async Start(): Promise<Fixture>
+    public static readonly SmtpPassword = 'smtp-pa55word-sentinel'
+    public static readonly NotifyTo = 'ann@pragmatic-tech.ai bob@pragmatic-tech.ai'
+
+    /** The whole SMTP settings group, pointing at `port` on loopback. */
+    public static MailEnv(port: number): Record<string, string>
+    {
+        return {
+            PRAGMATIC_LEDGER_SMTP_HOST: Fixture.Loopback,
+            PRAGMATIC_LEDGER_SMTP_PORT: String(port),
+            PRAGMATIC_LEDGER_SMTP_TLS: 'implicit',
+            PRAGMATIC_LEDGER_SMTP_USER: 'ledger-mailer',
+            PRAGMATIC_LEDGER_SMTP_PASSWORD_FILE: Fixture.File('smtp-password', Fixture.SmtpPassword + '\n'),
+            PRAGMATIC_LEDGER_SMTP_FROM: 'noreply@pragmatic-tech.ai',
+            PRAGMATIC_LEDGER_APPROVAL_NOTIFY_TO: Fixture.NotifyTo,
+        }
+    }
+
+    public static async Start(options: StartOptions = {}): Promise<Fixture>
     {
         const F = new Fixture()
         F.Realm = await FakeOidcIdp.Create('https://login.pragmatic-tech.ai/realms/pragmatic')
@@ -68,15 +132,15 @@ class Fixture
         const bundle = join(Fixture.Dir, 'ui')
         mkdirSync(bundle, { recursive: true })
         writeFileSync(join(bundle, 'index.html'), '<!doctype html><title>Pragmatic Ledger</title>')
-        const settings = Fixture.Settings(F.Realm, F.Central)
-        F.App = await LedgerApplication.Compose(settings, { Session: new PgSession(SqlTestSessions.MemPool()), RealmHttp: F.RealmHttp, CentralHttp: new FakeOidcHttpClient(F.Central), BundleRoot: bundle })
+        const settings = Fixture.Settings(F.Realm, F.Central, options.Env ?? {})
+        F.App = await LedgerApplication.Compose(settings, { Session: new PgSession(SqlTestSessions.MemPool()), RealmHttp: F.RealmHttp, CentralHttp: new FakeOidcHttpClient(F.Central), BundleRoot: bundle, MailSender: options.MailSender })
         await F.App.Main.Listen(0, Fixture.Loopback)
         await F.App.Webhooks.Listen(0, Fixture.Loopback)
         F.Main = 'http://' + Fixture.Loopback + ':' + F.App.Main.Address().port
         return F
     }
 
-    private static Settings(realm: FakeOidcIdp, central: FakeOidcIdp): LedgerSettings
+    private static Settings(realm: FakeOidcIdp, central: FakeOidcIdp, more: Record<string, string>): LedgerSettings
     {
         return LedgerSettings.FromEnvironment({
             PRAGMATIC_LEDGER_PUBLIC_URL: 'http://' + Fixture.Loopback,
@@ -92,10 +156,11 @@ class Fixture
             PRAGMATIC_LEDGER_PADDLE_WEBHOOK_SECRET_FILE: Fixture.File('hook', 'pdl_ntfset_secret\n'),
             PRAGMATIC_LEDGER_PLATFORM_ADMIN_URL: 'http://127.0.0.1:9',
             PRAGMATIC_LEDGER_ENTITLEMENTS_SECRET_FILE: Fixture.File('ent', randomBytes(32)),
+            ...more,
         })
     }
 
-    private static File(name: string, content: string | Buffer): string
+    public static File(name: string, content: string | Buffer): string
     {
         const path = join(Fixture.Dir, name)
         writeFileSync(path, content)
@@ -288,5 +353,116 @@ describe('ledger automation model (service principal end-to-end)', () =>
         assert.equal(wrongAud.status, 401)
         const person = await F.Send('POST', C.PlansPath, await F.Bearer({ principal: 'person' }), JSON.stringify(C.PlanBody))
         assert.equal(person.status, 401)
+    })
+})
+
+describe('ledger approval link and approval email (Lane F2)', () =>
+{
+    const C = Fixture
+    let F: Fixture | undefined
+
+    afterEach(async () =>
+    {
+        await F?.Stop()
+        F = undefined
+    })
+
+    it('the 202 and the approval view carry the console link <public URL>/?approval=<id>', async () =>
+    {
+        F = await Fixture.Start()
+        const queued = await F.Send('POST', C.PlansPath, await F.Bearer(), JSON.stringify(C.PlanBody))
+        assert.equal(queued.status, 202)
+        const approval = (JSON.parse(queued.body) as { approval: { id: string, link: string } }).approval
+        assert.equal(approval.link, 'http://' + C.Loopback + '/?approval=' + encodeURIComponent(approval.id))
+        const view = await F.Send('GET', C.ApprovalsPath + approval.id, { cookie: await F.StaffCookie() })
+        assert.equal((JSON.parse(view.body) as { link: string }).link, approval.link)
+    })
+
+    it('with the SMTP group set, a new approval mails once; an identical re-send mails nothing more', async () =>
+    {
+        const sink = new MailSink()
+        F = await Fixture.Start({ Env: Fixture.MailEnv(465), MailSender: sink })
+        const bearer = await F.Bearer()
+        const body = JSON.stringify(C.PlanBody)
+        const first = await F.Send('POST', C.PlansPath, bearer, body)
+        assert.equal(first.status, 202)
+        await sink.Until(1)
+        const again = await F.Send('POST', C.PlansPath, bearer, body)
+        assert.equal(again.status, 202)
+        assert.equal((JSON.parse(again.body) as { approval: { id: string } }).approval.id, (JSON.parse(first.body) as { approval: { id: string } }).approval.id)
+        await new Promise(resolve => setTimeout(resolve, 200))
+        assert.equal(sink.Sent.length, 1, 'the re-send found the pending approval: no second mail')
+    })
+
+    it('without the SMTP group nothing is mailed, even with a sender seam', async () =>
+    {
+        const sink = new MailSink()
+        F = await Fixture.Start({ MailSender: sink })
+        assert.equal((await F.Send('POST', C.PlansPath, await F.Bearer(), JSON.stringify(C.PlanBody))).status, 202)
+        await new Promise(resolve => setTimeout(resolve, 200))
+        assert.equal(sink.Sent.length, 0)
+    })
+
+    it('the mail round trip: exactly one mail to the configured recipients, subject Approval needed: <action>, the link, and nothing of the request', async () =>
+    {
+        const sink = new MailSink()
+        F = await Fixture.Start({ Env: Fixture.MailEnv(465), MailSender: sink })
+        const sentinel = 'SENTINEL-BODY-7c1e'
+        const queued = await F.Send('POST', C.PlansPath, await F.Bearer(), JSON.stringify({ ...C.PlanBody, Description: sentinel }))
+        assert.equal(queued.status, 202)
+        const approval = (JSON.parse(queued.body) as { approval: { id: string, link: string } }).approval
+        await sink.Until(1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        assert.equal(sink.Sent.length, 1)
+        const mail = sink.Sent[0] as MailMessage
+        assert.deepEqual([...mail.To], ['ann@pragmatic-tech.ai', 'bob@pragmatic-tech.ai'])
+        assert.equal(mail.Subject, 'Approval needed: ' + C.PlanUpsertAction)
+        assert.ok(mail.Text.includes(approval.link), 'the mail carries the console link')
+        assert.ok(mail.Text.includes('Pragmatic ledger'), 'the mail names the console')
+        assert.ok(mail.Text.includes(C.Agent.replace('agent:', '')), 'the mail names the agent')
+        // The request itself never travels: not the body (its sentinel), the preview, the method or the path.
+        const view = await F.Send('GET', C.ApprovalsPath + approval.id, { cookie: await F.StaffCookie() })
+        assert.ok((JSON.parse(view.body) as { preview: string }).preview.includes(sentinel), 'the sentinel is in the request preview')
+        for (const absent of [sentinel, 'preview', 'POST', '/api/', 'Free'])
+        {
+            assert.ok(!mail.Text.includes(absent) && !mail.Subject.includes(absent), absent)
+        }
+    })
+
+    it('SMTP configured but unreachable: the 202 arrives promptly; one log line names the failure without the password', async () =>
+    {
+        const logged: string[] = []
+        mock.method(console, 'error', (...parts: unknown[]) => { logged.push(parts.map(part => part instanceof Error ? part.name + ': ' + part.message + (part.stack ?? '') : String(part)).join(' ')) })
+        try
+        {
+            F = await Fixture.Start({ Env: Fixture.MailEnv(await ClosedPort.Take()) })
+            const started = Date.now()
+            const queued = await F.Send('POST', C.PlansPath, await F.Bearer(), JSON.stringify(C.PlanBody))
+            const elapsed = Date.now() - started
+            assert.equal(queued.status, 202)
+            assert.ok(elapsed < 1000, 'the 202 is not held by the mail: ' + elapsed + ' ms')
+            const id = (JSON.parse(queued.body) as { approval: { id: string } }).approval.id
+            const deadline = Date.now() + 15_000
+            while (!logged.some(line => line.includes(id)) && Date.now() < deadline)
+            {
+                await new Promise(resolve => setTimeout(resolve, 20))
+            }
+            await new Promise(resolve => setTimeout(resolve, 200))
+            const lines = logged.filter(line => line.includes(id))
+            assert.equal(lines.length, 1, 'one log line for the failed mail: ' + logged.join(' / '))
+            assert.match(lines[0] as string, /ApprovalNotifyError/)
+            for (const line of logged)
+            {
+                assert.ok(!line.includes(Fixture.SmtpPassword), 'never the password')
+                assert.ok(!line.includes('ann@pragmatic-tech.ai') && !line.includes('bob@pragmatic-tech.ai'), 'never a recipient')
+            }
+            // The request stands: the approval is pending for staff (the badge and the Approvals page stay the signal).
+            const list = await F.Send('GET', '/api/automation/approvals?status=pending', { cookie: await F.StaffCookie() })
+            assert.deepEqual((JSON.parse(list.body) as { approvals: Array<{ id: string }> }).approvals.map(a => a.id), [id])
+        }
+        finally
+        {
+            mock.restoreAll()
+        }
     })
 })

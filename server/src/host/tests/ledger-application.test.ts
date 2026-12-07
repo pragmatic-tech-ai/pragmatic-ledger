@@ -155,6 +155,42 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
         assert.equal((await fetch(main + '/api/ledger/clients')).status, 401)
     })
 
+    // Signs in from a begin carrying `return`; answers where the callback lands.
+    const SignInReturning = async (returnTo: string): Promise<string | null> =>
+    {
+        const begin = await fetch(main + '/auth/oidc/begin?return=' + encodeURIComponent(returnTo), { redirect: 'manual' })
+        assert.equal(begin.status, 302)
+        const authorize = new URL(begin.headers.get('location') ?? '')
+        assert.ok(!authorize.search.includes('approval'), 'the return path is never in the authorize URL')
+        assert.equal(authorize.searchParams.get('return'), null)
+        const idToken = await realm.MintIdToken({ sub: 'staff-1', aud: 'pragmatic-ledger', nonce: authorize.searchParams.get('nonce'), email: 'ann@pragmatic-tech.ai', ...StaffClaims })
+        realmHttp.NextTokenResponse = realm.TokenResponse(idToken)
+        const callback = await fetch(main + '/auth/oidc/callback?code=c&state=' + encodeURIComponent(authorize.searchParams.get('state') ?? ''), { redirect: 'manual' })
+        assert.equal(callback.status, 302)
+        return callback.headers.get('location')
+    }
+
+    it('the approval link survives sign-in: a begin with return=/?approval=x lands the callback on /?approval=x', async () =>
+    {
+        assert.equal(await SignInReturning('/?approval=x'), '/?approval=x')
+        assert.equal(await SignInReturning('/?approval=h3xoijzkYI_uCaJ2EEkiuA'), '/?approval=h3xoijzkYI_uCaJ2EEkiuA')
+    })
+
+    it('a return the policy refuses (another origin, a scheme, a backslash) falls back to the default /', async () =>
+    {
+        for (const hostile of ['//evil.com', 'https://evil.com/?approval=x', '/\\evil.com', '/%2f%2fevil.com'])
+        {
+            assert.equal(await SignInReturning(hostile), '/', hostile)
+        }
+    })
+
+    it('the approval link, signed out: GET /?approval=<id> serves the staff UI (whose shell begins sign-in with the return)', async () =>
+    {
+        const page = await fetch(main + '/?approval=x', { redirect: 'manual' })
+        assert.equal(page.status, 200)
+        assert.ok((await page.text()).includes('Pragmatic Ledger'))
+    })
+
     it('signs out of the realm too: logout answers its end-session endpoint with the ID token as hint, the client and the signed-out page', async () =>
     {
         const staff = await SignIn(StaffClaims)

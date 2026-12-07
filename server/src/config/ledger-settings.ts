@@ -1,10 +1,12 @@
-import { accessSync, constants as FsConstants, statSync } from 'node:fs'
+import { accessSync, constants as FsConstants, readFileSync, statSync } from 'node:fs'
+import { AutomationLinks } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { SettingType } from '@pragmatic-tech-ai/pragmatic-component'
+import { LedgerApprovalMail } from './ledger-approval-mail.js'
 import { LedgerComponent } from './ledger-component.js'
 import type { LedgerSetting } from './ledger-component.js'
 
-/** Why the ledger refuses to start: the settings that are missing, malformed or whose secret file is unreadable,
- *  named by their environment variables; never a value. */
+/** Why the ledger refuses to start: the settings that are missing, malformed or whose secret file is unreadable or
+ *  empty, named by their environment variables; never a value. */
 export class LedgerSettingsError extends Error
 {
     private static readonly ErrorName = 'LedgerSettingsError'
@@ -28,8 +30,9 @@ export class LedgerSettings
     private static readonly InvalidPrefix = 'invalid '
     private static readonly UnreadablePrefix = 'unreadable secret file '
     private static readonly UnreadableFilePrefix = 'unreadable file '
-    /** Settings that name a file which is not a secret (a CA bundle); it must be readable at start too. */
-    private static readonly FileSettings: ReadonlySet<LedgerSetting> = new Set([LedgerComponent.OidcCaBundleSetting])
+    private static readonly EmptyPrefix = 'empty secret file '
+    private static readonly LinkBaseSuffix = ' (https, or http on a loopback host: approval links point at it)'
+    private static readonly Utf8 = 'utf8'
     private static readonly ListSeparator = ','
     private static readonly TrueValues: ReadonlySet<string> = new Set(['true', '1', 'yes'])
     private static readonly FalseValues: ReadonlySet<string> = new Set(['false', '0', 'no'])
@@ -39,7 +42,10 @@ export class LedgerSettings
     private static readonly KeySeparator = '.'
     private static readonly PortSuffix = 'port'
 
-    private constructor(private readonly values: ReadonlyMap<string, SettingValue>)
+    private constructor(
+        private readonly values: ReadonlyMap<string, SettingValue>,
+        /** Approval email: the SMTP settings group, off when none of it is set. */
+        public readonly ApprovalMail: LedgerApprovalMail)
     {
     }
 
@@ -48,9 +54,10 @@ export class LedgerSettings
     {
         const values = new Map<string, SettingValue>()
         const problems: string[] = []
+        const rawOf = (setting: LedgerSetting): string => env[setting.Source]?.trim() ?? ''
         for (const setting of LedgerComponent.Settings)
         {
-            const raw = env[setting.Source]?.trim() ?? ''
+            const raw = rawOf(setting)
             if (raw === '')
             {
                 if (setting.Required)
@@ -74,18 +81,29 @@ export class LedgerSettings
                 problems.push(LedgerSettings.UnreadablePrefix + setting.Source)
                 continue
             }
-            if (LedgerSettings.FileSettings.has(setting) && !LedgerSettings.Readable(raw))
+            if (setting.Secret && LedgerSettings.Blank(raw))
+            {
+                problems.push(LedgerSettings.EmptyPrefix + setting.Source)
+                continue
+            }
+            if (LedgerComponent.FileSettings.has(setting) && !LedgerSettings.Readable(raw))
             {
                 problems.push(LedgerSettings.UnreadableFilePrefix + setting.Source)
                 continue
             }
+            if (setting === LedgerComponent.PublicUrlSetting && !LedgerSettings.IsLinkBase(raw))
+            {
+                problems.push(LedgerSettings.InvalidPrefix + setting.Source + LedgerSettings.LinkBaseSuffix)
+                continue
+            }
             values.set(LedgerSettings.Key(setting), value)
         }
+        const mail = LedgerApprovalMail.Read(rawOf, setting => values.get(LedgerSettings.Key(setting)), problems)
         if (problems.length > 0)
         {
             throw new LedgerSettingsError(problems)
         }
-        return new LedgerSettings(values)
+        return new LedgerSettings(values, mail)
     }
 
     public get Port(): number { return this.Number(LedgerComponent.PortSetting) }
@@ -148,6 +166,33 @@ export class LedgerSettings
         catch
         {
             return false
+        }
+    }
+
+    /** The public URL's origin is the approval link base: https, or http on a loopback host (local development). */
+    private static IsLinkBase(raw: string): boolean
+    {
+        try
+        {
+            new AutomationLinks(new URL(raw).origin)
+            return true
+        }
+        catch
+        {
+            return false
+        }
+    }
+
+    /** A secret file holding nothing but whitespace: no secret at all. */
+    private static Blank(path: string): boolean
+    {
+        try
+        {
+            return readFileSync(path, LedgerSettings.Utf8).trim() === ''
+        }
+        catch
+        {
+            return true
         }
     }
 

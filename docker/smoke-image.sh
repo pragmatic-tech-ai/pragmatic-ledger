@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test of a built pragmatic-ledger image (default pragmatic-ledger:local): it refuses to start without its
-# settings and secrets (exit 78, naming the variables), starts read-only as a non-root user against a throwaway
-# Postgres, answers /healthz on both listeners, serves the staff UI, keeps the webhook on its own listener, and carries
-# a component descriptor whose digest is its label.
+# settings and secrets (exit 78, naming the variables) or with a partial SMTP settings group, starts read-only as a
+# non-root user against a throwaway Postgres (approval email off), answers /healthz on both listeners, serves the
+# staff UI, keeps the webhook on its own listener, and carries a component descriptor whose digest is its label.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 image="${1:-pragmatic-ledger:local}"
@@ -73,6 +73,13 @@ set -e
 [ "$code" = 78 ] || fail "expected exit 78 with a missing secret file, got $code"
 echo "$out" | grep -q 'unreadable secret file PRAGMATIC_LEDGER_PADDLE_API_KEY_FILE' || fail "no unreadable-secret message: $out"
 
+echo "smoke: refuses to start with a partial SMTP settings group"
+set +e
+out="$(docker run --rm "${hardening[@]}" --network "$net" -v "$host_secrets:/run/secrets/ledger:ro" "${envs[@]}" -e PRAGMATIC_LEDGER_SMTP_HOST=smtp.example.com "$image" 2>&1)"; code=$?
+set -e
+[ "$code" = 78 ] || fail "expected exit 78 with a partial SMTP group, got $code"
+echo "$out" | grep -q 'missing PRAGMATIC_LEDGER_SMTP_PASSWORD_FILE' || fail "no missing-SMTP-setting message: $out"
+
 echo "smoke: starts read-only and answers"
 docker run -d --name "$run-app" "${hardening[@]}" --network "$net" -v "$host_secrets:/run/secrets/ledger:ro" "${envs[@]}" -p 127.0.0.1::8080 -p 127.0.0.1::8081 "$image" >/dev/null
 app_port="$(docker port "$run-app" 8080/tcp | head -1 | sed 's/.*://')"
@@ -88,5 +95,6 @@ status="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: appli
 status="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$hook_port/api/ledger/clients" || true)"
 [ "$status" = 404 ] || fail "webhook listener served the staff API ($status)"
 [ "$(docker inspect --format '{{.State.Running}}' "$run-app")" = true ] || fail "container stopped"
+docker logs "$run-app" 2>&1 | grep -q 'approval email: off (no SMTP settings)' || fail "no approval-email startup line"
 docker exec "$run-pg" psql -U postgres -d ledger -tAc "SELECT client_id FROM ledger_clients" | grep -qx pragmatic || fail "seed missing"
 echo "smoke: OK ($image)"

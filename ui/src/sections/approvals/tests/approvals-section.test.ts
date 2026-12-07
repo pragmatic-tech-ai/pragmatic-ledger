@@ -130,6 +130,19 @@ describe('ApprovalsPageViewModel', () =>
         assert.equal(fx.Poll.stops, 1, 'deactivation stops the poll')
     })
 
+    it('a load that lands after Deactivate does not start polling again (the page left the screen)', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Ok('GET', '/api/automation/approvals', { approvals: [] })
+        const page = fx.Page()
+        const loading = page.Refresh()
+        page.Deactivate()
+        await loading
+        assert.equal(fx.Poll.ticks.length, 0, 'no poll for a page that is gone')
+        await page.Refresh()
+        assert.equal(fx.Poll.ticks.length, 0)
+    })
+
     it('opens the read-only detail for a row', async () =>
     {
         const fx = new Fixture()
@@ -147,11 +160,88 @@ describe('ApprovalsPageViewModel', () =>
     {
         const fx = new Fixture()
         fx.Server.Ok('GET', '/api/automation/approvals/a', ApprovalSample.Of('a', 'refused', { resolvedBy: 'ann@pragmatic-tech.ai', resolvedAt: '2026-12-06T00:00:00.000Z', reason: 'not now' }))
-        const detail = new ApprovalDetailPageViewModel(fx.Host, ApprovalSample.Of('a', 'pending') as never)
+        const detail = ApprovalDetailPageViewModel.Of(fx.Host, ApprovalSample.Of('a', 'pending') as never)
         await detail.Refresh()
         assert.equal(detail.IsResolved, true)
         assert.equal(detail.ResolvedByLabel, 'ann@pragmatic-tech.ai')
         assert.equal(detail.ReasonLabel, 'not now')
         assert.equal(detail.Preview, '{"Name":"Free"}')
+    })
+
+    it('ForId (an approval link) opens a detail from the id alone: it fetches the approval and shows it', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Ok('GET', '/api/automation/approvals/a%2Fb', ApprovalSample.Of('a/b', 'pending'))
+        const detail = ApprovalDetailPageViewModel.ForId(fx.Host, 'a/b')
+        assert.equal(detail.ApprovalId, 'a/b')
+        assert.equal(detail.ActionLabel, '', 'nothing to show before it loads')
+        assert.equal(detail.IsLoading, true)
+        await detail.Refresh()
+        assert.equal(detail.IsPopulated, true)
+        assert.equal(detail.ActionLabel, 'ledger.plan.upsert')
+        assert.equal(detail.MethodPathLabel, 'POST /api/ledger/plans')
+        assert.equal(detail.Preview, '{"Name":"Free"}')
+        assert.equal(detail.IsResolved, false)
+        assert.equal(fx.Host.Backs, 0)
+    })
+
+    it('ForId of an approval that does not exist returns to the approvals list with a not-found notice', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Fail('GET', '/api/automation/approvals/gone', 404, 'not_found')
+        const detail = ApprovalDetailPageViewModel.ForId(fx.Host, 'gone')
+        await detail.Refresh()
+        assert.equal(fx.Host.Backs, 1)
+        assert.deepEqual(fx.Host.BackNotices, [ApprovalDetailPageViewModel.NotFoundNotice])
+        assert.equal(ApprovalDetailPageViewModel.NotFoundNotice, 'That approval was not found.')
+    })
+
+    it('a detail opened from a row whose approval is gone returns to the list with the same notice', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Fail('GET', '/api/automation/approvals/a', 404, 'not_found')
+        const detail = ApprovalDetailPageViewModel.Of(fx.Host, ApprovalSample.Of('a', 'pending') as never)
+        await detail.Refresh()
+        assert.deepEqual(fx.Host.BackNotices, [ApprovalDetailPageViewModel.NotFoundNotice])
+    })
+
+    it('a load raises the change of every field the detail shows', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Ok('GET', '/api/automation/approvals/a', ApprovalSample.Of('a', 'refused', { resolvedBy: 'ann@pragmatic-tech.ai', resolvedAt: '2026-12-06T00:00:00.000Z', reason: 'not now' }))
+        const detail = ApprovalDetailPageViewModel.ForId(fx.Host, 'a')
+        const raised = new Set<string>()
+        const fields = ['ActionLabel', 'StatusLabel', 'MethodPathLabel', 'Preview', 'SubmittedLabel', 'ExpiresLabel', 'ResolvedByLabel', 'ResolvedAtLabel', 'ReasonLabel', 'IsResolved', 'HasReason']
+        for (const field of fields)
+        {
+            detail.PropertyChanged(field).subscribe(() => { raised.add(field) })
+        }
+        await detail.Refresh()
+        assert.deepEqual([...raised].sort(), [...fields].sort())
+    })
+
+    it('ForId with another failure stays on the detail and says why', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Fail('GET', '/api/automation/approvals/a', 503, 'unavailable')
+        const detail = ApprovalDetailPageViewModel.ForId(fx.Host, 'a')
+        await detail.Refresh()
+        assert.equal(detail.IsError, true)
+        assert.notEqual(detail.ErrorText, '')
+        assert.equal(fx.Host.Backs, 0)
+    })
+
+    it('the list shows a notice it is handed (the not-found one) until the page is replaced', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Ok('GET', '/api/automation/approvals', { approvals: [] })
+        const page = fx.Page()
+        await page.Refresh()
+        assert.equal(page.NoticeText, '')
+        assert.equal(page.HasNotice, false)
+        page.ShowNotice(ApprovalDetailPageViewModel.NotFoundNotice)
+        await page.Refresh()
+        assert.equal(page.NoticeText, ApprovalDetailPageViewModel.NotFoundNotice)
+        assert.equal(page.HasNotice, true)
     })
 })

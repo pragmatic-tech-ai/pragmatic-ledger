@@ -2,6 +2,7 @@ import { AppShellConfig, SignInMethod } from '@pragmatic-tech-ai/pragmatic-app-s
 import { LedgerApiClient } from '../api/ledger-api-client.js'
 import type { ClientDetail } from '../api/ledger-wire.js'
 import type { ILedgerPageHost } from '../shell/page-host.js'
+import type { IPageVisibility } from '../shell/page-visibility.js'
 import type { PageViewModel } from '../shell/page-view-model.js'
 
 // One request the fake server received.
@@ -76,6 +77,7 @@ export class TestPageHost implements ILedgerPageHost
     public readonly Client: LedgerApiClient
     public readonly Presented: PageViewModel[] = []
     public Backs = 0
+    public readonly BackNotices: Array<string | undefined> = []
 
     public constructor(public readonly Server: FakeLedgerServer = new FakeLedgerServer())
     {
@@ -88,9 +90,63 @@ export class TestPageHost implements ILedgerPageHost
         void page.Refresh()
     }
 
-    public Back(): void
+    public Back(notice?: string): void
     {
         this.Backs++
+        this.BackNotices.push(notice)
+    }
+}
+
+// A poll that never fires on its own: the test drives the tick and counts starts and stops.
+export class ManualPoll
+{
+    public Ticks: Array<() => void> = []
+    public Starts = 0
+    public Stops = 0
+
+    public get Start(): (tick: () => void) => () => void
+    {
+        return tick =>
+        {
+            this.Starts++
+            this.Ticks.push(tick)
+            return () => { this.Stops++ }
+        }
+    }
+
+    public get Running(): number
+    {
+        return this.Starts - this.Stops
+    }
+
+    public Fire(): void
+    {
+        this.Ticks[this.Ticks.length - 1]?.()
+    }
+}
+
+// The page's visibility, switched by the test.
+export class ManualVisibility implements IPageVisibility
+{
+    public IsHidden = false
+    public Watchers = 0
+    private listener: (() => void) | undefined
+
+    public Watch(changed: () => void): () => void
+    {
+        this.Watchers++
+        this.listener = changed
+        return () =>
+        {
+            this.Watchers--
+            this.listener = undefined
+        }
+    }
+
+    public Set(hidden: boolean): void
+    {
+        this.IsHidden = hidden
+        this.listener?.()
     }
 }
 
