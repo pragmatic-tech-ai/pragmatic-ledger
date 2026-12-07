@@ -1,21 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AutomationCeiling, AutomationEndpoint, AutomationGate, CatalogueConsole, InMemoryApprovalRepository, InMemoryAutomationPolicyRepository, RoleRef, RouteCatalogue, RouteRoleActionCatalogue, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { AutomationCeiling, AutomationEndpoint, AutomationGate, CatalogueConsole, InMemoryApprovalRepository, InMemoryAutomationPolicyRepository, OidcLoginEndpoint, RoleRef, RouteCatalogue, RouteRoleActionCatalogue, RouteTable, SessionCookie } from '@pragmatic-tech-ai/pragmatic-app-host'
 import type { ActionProbe, CatalogueEntry, IAuditRepository, Route } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { StaffApiRoutes } from '../staff-api-routes.js'
 import type { LedgerService } from '../../ledger/ledger-service.js'
 import { LedgerComponent } from '../../config/ledger-component.js'
+import { LedgerApplication } from '../../host/ledger-application.js'
+import { LedgerApiRoutes } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 
 /**
  * The ledger console's mutating routes — the staff API plus the automation endpoint the gate wires — form a complete
  * action catalogue. This builds the live StaffApiRoutes.Definitions() and a real AutomationEndpoint into one table and
  * asserts over it, so a staff mutation added later with no id/ceiling breaks the build. The Paddle webhook (its own
- * public HMAC AppHost), the ledger internal API (Public, m2m, exempt) and the OIDC session routes are composed
- * elsewhere and are not part of this console catalogue.
+ * public HMAC AppHost) is composed elsewhere. The table is built through the same mount steps LedgerApplication.Compose
+ * uses (sign-in with the re-homed logout, the staff routes, the internal API flagged Reads, the automation endpoint),
+ * so a route mounted only in production cannot escape the checks.
  */
 class Fixture
 {
-    private static readonly StaffRole = 'staff'
+    private static readonly CookieName = 'ledger_session'
     private static readonly Issuer = 'https://login.pragmatic-tech.ai'
     private static readonly CreateClientId = 'ledger.client.create'
     private static readonly AddAdminId = 'ledger.admin.add'
@@ -42,8 +45,8 @@ class Fixture
         return { Params: new Map([['clientId', 'acme']]), Body: body }
     }
 
-    /** Every ledger action id mapped to its reviewed ceiling: the twelve staff mutations plus the three Bucket-2
-     *  automation controls (None), which the gate must keep every service principal out of. */
+    /** Every ledger action id mapped to its reviewed ceiling: the twelve staff mutations, the re-homed logout
+     *  (Autonomous) and the three Bucket-2 automation controls (None), which the gate must keep every service principal out of. */
     public static readonly Expected: ReadonlyMap<string, AutomationCeiling> = new Map([
         ['ledger.client.create', AutomationCeiling.Supervised],
         ['ledger.admin.add', AutomationCeiling.None],
@@ -59,6 +62,7 @@ class Fixture
         ['ledger.plan.upsert', AutomationCeiling.Supervised],
         ['ledger.campaign.create', AutomationCeiling.Supervised],
         ['ledger.campaign.add-code', AutomationCeiling.Supervised],
+        ['ledger.session.logout', AutomationCeiling.Autonomous],
         ['ledger.automation.policy-set', AutomationCeiling.None],
         ['ledger.automation.approval-approve', AutomationCeiling.None],
         ['ledger.automation.approval-refuse', AutomationCeiling.None],
@@ -66,14 +70,12 @@ class Fixture
 
     public static Table(): RouteTable
     {
-        const routes = new StaffApiRoutes({} as LedgerService, {} as IAuditRepository, Fixture.StaffRole, Fixture.Issuer)
         const table = new RouteTable()
-        for (const definition of routes.Definitions())
-        {
-            table.Add(definition)
-        }
+        LedgerApplication.MountSignIn(table, new OidcLoginEndpoint({} as never, {} as never, { Cookie: new SessionCookie({ Name: Fixture.CookieName, Secure: true }) } as never, {}))
+        new StaffApiRoutes({} as LedgerService, {} as IAuditRepository, LedgerComponent.StaffRole, Fixture.Issuer).MountOn(table)
+        LedgerApplication.MountInternalApi(table, new LedgerApiRoutes({} as never, {} as never))
         const gate = new AutomationGate(new InMemoryAutomationPolicyRepository(), new InMemoryApprovalRepository())
-        new AutomationEndpoint(gate, { Console: CatalogueConsole.Ledger, Resolver: { AppRole: Fixture.StaffRole } }).Register(table)
+        new AutomationEndpoint(gate, { Console: CatalogueConsole.Ledger, Resolver: { AppRole: LedgerComponent.StaffRole } }).Register(table)
         return table
     }
 
