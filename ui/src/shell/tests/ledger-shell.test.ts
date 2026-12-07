@@ -218,6 +218,11 @@ describe('LedgerShellService', () =>
         fx.Shell.Back('Gone.')
         assert.equal(fx.Shell.Current, list)
         assert.equal(list?.NoticeText, 'Gone.')
+        // Opening another detail and coming back without a notice clears it: it was about the earlier one.
+        fx.Shell.Present(new ClientDetailPageViewModel(fx.Shell, 'acme'))
+        fx.Shell.Back()
+        assert.equal(list?.NoticeText, '')
+        assert.equal(list?.HasNotice, false)
     })
 
     it('selecting a section drops the stack', async () =>

@@ -28,6 +28,7 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
 
     private static readonly CurrentProperty = 'Current'
     private static readonly NotStarted = 'LedgerShellService: Start has not run'
+    private static readonly NoNotice = ''
 
     private readonly sections = new ObservableCollection<SectionItemViewModel>()
     private readonly pages: PageViewModel[] = []
@@ -124,7 +125,8 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
         void page.Refresh()
     }
 
-    // Returns to the previous page and reloads it (the detail may have changed it), handing it `notice` when given.
+    // Returns to the previous page and reloads it (the detail may have changed it), showing `notice` there; without one
+    // any earlier notice is cleared (it was about an earlier detail).
     public Back(notice?: string): void
     {
         if (this.pages.length < 2)
@@ -134,10 +136,7 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
         const old = this.pages.pop()
         old?.Deactivate()
         const current = this.Current
-        if (notice !== undefined)
-        {
-            current?.ShowNotice(notice)
-        }
+        current?.ShowNotice(notice ?? LedgerShellService.NoNotice)
         this.RaisePropertyChanged(LedgerShellService.CurrentProperty, old, current)
         void current?.Refresh()
     }

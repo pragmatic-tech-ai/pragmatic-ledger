@@ -74,7 +74,7 @@ describe('LedgerDaemon startup', () =>
             PRAGMATIC_LEDGER_APPROVAL_NOTIFY_TO: 'ann@pragmatic-tech.ai',
         }
         assert.equal(await LedgerDaemon.Run(env), LedgerDaemon.FailedExitCode)
-        assert.deepEqual([...out, ...err].filter(line => line.includes('approval email')), ['pragmatic-ledger approval email: on (1 recipients)'])
+        assert.deepEqual([...out, ...err].filter(line => line.includes('approval email')), ['pragmatic-ledger approval email: on (1 recipient)'])
         assert.ok([...out, ...err].every(line => !line.includes(DaemonFixture.Password) && !line.includes('ann@')))
     })
 

@@ -31,7 +31,8 @@ bash docker/smoke-image.sh    # refuses to start without secrets, starts read-on
 
 The container listens on 8080 (mesh: staff UI, staff API, ledger internal API) and 8081 (public: the Paddle webhook
 only). Its settings are the component descriptor's (`node server/dist/bin/pragmatic-ledger-component.js emit --out
-<file>`; in the image at `/pragmatic/component.json`); secrets are mounted files.
+<file>`; in the image at `/pragmatic/component.json`); secrets are mounted files. The ledger refuses to start (exit 78)
+when a required setting is missing or malformed, or a secret file is unreadable or empty, naming the variables.
 
 Staff sign-out ends the realm's single sign-on session too (RP-initiated logout): the sign-in's tokens are sealed
 beside the session under the session token key (`PRAGMATIC_LEDGER_SESSION_TOKEN_KEY_FILE`, at least 32 bytes), and
@@ -61,9 +62,42 @@ requests; a staff human (cookie session) is never touched.
   catalogue with each caller's effective level, the policy (`GET`/`PUT`), and the approval queue (list, approve, refuse).
   Editing the policy and resolving approvals are **Bucket 2 — ceiling `None`** (`ledger.automation.policy-set`,
   `approval-approve`, `approval-refuse`), so no service principal can loosen its own leash regardless of its roles.
-- **UI** — two staff sections: **Approvals** (the Supervised queue; approve/refuse with a reason; the only polling page)
-  and **Automation** (the kill switch, which persists immediately; per-action `*` settings and per-principal overrides,
-  never above the ceiling; the ticket/pending lifetimes). Every ledger UI user is staff, so there is no role gate.
+- **UI** — two staff sections: **Approvals** (the Supervised queue; approve/refuse with a reason; the only polling page,
+  besides the header badge) and **Automation** (the kill switch, which persists immediately; per-action `*` settings
+  and per-principal overrides, never above the ceiling; the ticket/pending lifetimes). The server authorizes every
+  route by the `staff` role; the UI shapes only the badge and the approval link by it (below).
+- **Approval link** — every queued approval carries `<PRAGMATIC_LEDGER_PUBLIC_URL>/?approval=<id>` (in the 202's
+  `approval.link` and in each approval view). It carries no authority: approving still needs a staff session. The public
+  URL must therefore be https (http only on a loopback host, for local development); the ledger refuses to start
+  otherwise. Opening the link signed out goes through sign-in and back (the OIDC begin admits a `return` path under `/`,
+  kept in the flow state, never in the authorize URL), and lands a `staff` session on that approval's detail over the
+  Approvals list; an approval the ledger does not know opens the list with a "not found" notice. A session without
+  `staff` ignores the link.
+- **Pending badge** — the shell header shows `N agent approvals` waiting (hidden at none, `staff` sessions only). It
+  counts `GET /api/automation/approvals?status=pending` at once and every 30 s while the tab is shown (paused while
+  hidden), and its click brings Approvals forward.
+- **Approval email** (optional) — when the SMTP settings group is set, each *new* approval (not an identical re-send)
+  is mailed to the configured recipients: subject `Approval needed: <action>`, a plain-text body with the action, the
+  agent, the console (`Pragmatic ledger`), when it was submitted and when it expires, and the link — never the preview,
+  method, path or body. Email is **best effort**: it is sent after the 202 (never delaying or failing the request), a
+  failed send is logged as one `ApprovalNotifyError` line (no password, no recipients), there is no retry, and the
+  badge and the Approvals page stay the durable signal. The group is all or none:
+
+  | Setting | Meaning |
+  |---|---|
+  | `PRAGMATIC_LEDGER_SMTP_HOST` | SMTP server host |
+  | `PRAGMATIC_LEDGER_SMTP_PORT` | port (465 implicit TLS, 587 STARTTLS) |
+  | `PRAGMATIC_LEDGER_SMTP_TLS` | `implicit` or `starttls` (plaintext is not offered) |
+  | `PRAGMATIC_LEDGER_SMTP_USER` | SMTP user |
+  | `PRAGMATIC_LEDGER_SMTP_PASSWORD_FILE` | the password, a mounted secret file |
+  | `PRAGMATIC_LEDGER_SMTP_FROM` | from address (`addr` or `Name <addr>`) |
+  | `PRAGMATIC_LEDGER_SMTP_CA_FILE` | optional PEM CA of a relay on a private CA |
+  | `PRAGMATIC_LEDGER_APPROVAL_NOTIFY_TO` | the recipients: an explicit address list, comma or space separated (never derived from roles) |
+
+  None set: approval email is off and the ledger logs one line, `approval email: off (no SMTP settings)`. Some but not
+  all set: the ledger refuses to start (exit 78) naming each missing setting. All set: the settings and the recipient
+  list are validated at start (an invalid one, or an empty password file, is a startup error that never carries the
+  password or the list), and the ledger logs `approval email: on (<n> recipients)`.
 - **`ledger.admin.add` split** (design §5.2) — the add-admin route is payload-discriminated: `ledger.admin.invite` (no
   `Subject` — create-and-invite, the invitee proves their own email at the central login) is `Supervised`;
   `ledger.admin.bind-subject` (a `Subject` is present — binding a raw subject hands over customer-admin power directly)

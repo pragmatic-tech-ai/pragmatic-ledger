@@ -38,7 +38,7 @@ export enum LedgerOption
 export class LedgerComponent
 {
     public static readonly Name = 'pragmatic-ledger'
-    public static readonly Version = '0.1.8'
+    public static readonly Version = '0.1.9'
     /** The one application role for now (§8.1: the role list waits for the sales process). In the realm's claims it is
      *  `pragmatic-ledger:staff` (application roles are keyed by component name). */
     public static readonly StaffRole = 'staff'
@@ -68,7 +68,7 @@ export class LedgerComponent
     public static readonly PortSetting = new LedgerSetting(LedgerOption.Core, 'port', SettingType.Integer, 'PRAGMATIC_LEDGER_PORT', 'Port of the staff UI, its API and the ledger internal API (mesh only).', false, false, LedgerComponent.AppPort)
     public static readonly WebhookPortSetting = new LedgerSetting(LedgerOption.Core, 'webhookPort', SettingType.Integer, 'PRAGMATIC_LEDGER_WEBHOOK_PORT', 'Port of the Paddle webhook, the one route exposed publicly.', false, false, LedgerComponent.WebhookPort)
     public static readonly BindSetting = new LedgerSetting(LedgerOption.Core, 'bind', SettingType.String, 'PRAGMATIC_LEDGER_BIND', 'Address both listeners bind to (an IP address).', false, false, '0.0.0.0')
-    public static readonly PublicUrlSetting = new LedgerSetting(LedgerOption.Core, 'publicUrl', SettingType.Url, 'PRAGMATIC_LEDGER_PUBLIC_URL', 'The browser-facing URL of the staff UI (its host is allowed; the sign-in callback is under it).', true)
+    public static readonly PublicUrlSetting = new LedgerSetting(LedgerOption.Core, 'publicUrl', SettingType.Url, 'PRAGMATIC_LEDGER_PUBLIC_URL', 'The browser-facing URL of the staff UI (https; http only on a loopback host): its host is allowed, the sign-in callback is under it, and approval links point at it.', true)
     public static readonly AllowedHostsSetting = new LedgerSetting(LedgerOption.Core, 'allowedHosts', SettingType.List, 'PRAGMATIC_LEDGER_ALLOWED_HOSTS', 'More host names the staff UI answers on (comma-separated).', false, false, [])
     public static readonly WebhookHostsSetting = new LedgerSetting(LedgerOption.Core, 'webhookHosts', SettingType.List, 'PRAGMATIC_LEDGER_WEBHOOK_HOSTS', 'Host names the webhook listener answers on (comma-separated; loopback always).', false, false, [])
     public static readonly OidcCaBundleSetting = new LedgerSetting(LedgerOption.Core, 'oidcCaBundle', SettingType.String, 'PRAGMATIC_LEDGER_OIDC_CA_BUNDLE', 'A PEM CA bundle file (a mounted config or secret file) trusted besides the public roots by the realm sign-in and the central-login verifier: a realm on a private CA.')

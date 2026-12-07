@@ -8,12 +8,14 @@ import { PageViewModel } from '../../shell/page-view-model.js'
 // One approval's detail (read-only): the action, the request it covers, the server-redacted preview, the lifetimes
 // and — once resolved — who resolved it, when, and the refusal reason. Loading re-fetches the approval so a
 // just-resolved one shows its resolution. Back returns to the list, which reloads. Opened from a list row with the
-// row's approval, or from an approval link with its id alone (ForId): an id the server does not know (404) returns
-// to the list with a not-found notice instead of a blank page.
+// row's approval, or from an approval link with its id alone (ForId); either way an approval the server does not know
+// (404) returns to the list with a not-found notice instead of a blank page.
 export class ApprovalDetailPageViewModel extends PageViewModel
 {
-    public static readonly NotFoundNotice = 'The approval in the link was not found.'
+    public static readonly NotFoundNotice = 'That approval was not found.'
     private static readonly Space = ' '
+    // Every field the page shows: a load raises each, so the bindings show the fetched approval.
+    private static readonly ShownFields: readonly string[] = ['ActionLabel', 'StatusLabel', 'MethodPathLabel', 'Preview', 'SubmittedLabel', 'ExpiresLabel', 'ResolvedByLabel', 'ResolvedAtLabel', 'ReasonLabel', 'IsResolved', 'HasReason']
 
     private approval: ApprovalDto | undefined
     private readonly backCommand: RelayCommand
@@ -120,6 +122,10 @@ export class ApprovalDetailPageViewModel extends PageViewModel
         if (generation === this.LoadGeneration)
         {
             this.approval = latest
+            for (const field of ApprovalDetailPageViewModel.ShownFields)
+            {
+                this.RaisePropertyChanged(field, undefined, undefined)
+            }
         }
         return true
     }

@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, it } from 'node:test'
+import { afterEach, beforeEach, describe, it, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PgSession } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
@@ -33,6 +34,19 @@ class MailSink implements IMailSender
             }
             await new Promise(resolve => setTimeout(resolve, 10))
         }
+    }
+}
+
+/** A loopback port nothing listens on: bound, then closed. */
+class ClosedPort
+{
+    public static async Take(): Promise<number>
+    {
+        const server = createServer()
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()))
+        const port = (server.address() as { port: number }).port
+        await new Promise<void>(resolve => server.close(() => resolve()))
+        return port
     }
 }
 
@@ -387,5 +401,68 @@ describe('ledger approval link and approval email (Lane F2)', () =>
         assert.equal((await F.Send('POST', C.PlansPath, await F.Bearer(), JSON.stringify(C.PlanBody))).status, 202)
         await new Promise(resolve => setTimeout(resolve, 200))
         assert.equal(sink.Sent.length, 0)
+    })
+
+    it('the mail round trip: exactly one mail to the configured recipients, subject Approval needed: <action>, the link, and nothing of the request', async () =>
+    {
+        const sink = new MailSink()
+        F = await Fixture.Start({ Env: Fixture.MailEnv(465), MailSender: sink })
+        const sentinel = 'SENTINEL-BODY-7c1e'
+        const queued = await F.Send('POST', C.PlansPath, await F.Bearer(), JSON.stringify({ ...C.PlanBody, Description: sentinel }))
+        assert.equal(queued.status, 202)
+        const approval = (JSON.parse(queued.body) as { approval: { id: string, link: string } }).approval
+        await sink.Until(1)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        assert.equal(sink.Sent.length, 1)
+        const mail = sink.Sent[0] as MailMessage
+        assert.deepEqual([...mail.To], ['ann@pragmatic-tech.ai', 'bob@pragmatic-tech.ai'])
+        assert.equal(mail.Subject, 'Approval needed: ' + C.PlanUpsertAction)
+        assert.ok(mail.Text.includes(approval.link), 'the mail carries the console link')
+        assert.ok(mail.Text.includes('Pragmatic ledger'), 'the mail names the console')
+        assert.ok(mail.Text.includes(C.Agent.replace('agent:', '')), 'the mail names the agent')
+        // The request itself never travels: not the body (its sentinel), the preview, the method or the path.
+        const view = await F.Send('GET', C.ApprovalsPath + approval.id, { cookie: await F.StaffCookie() })
+        assert.ok((JSON.parse(view.body) as { preview: string }).preview.includes(sentinel), 'the sentinel is in the request preview')
+        for (const absent of [sentinel, 'preview', 'POST', '/api/', 'Free'])
+        {
+            assert.ok(!mail.Text.includes(absent) && !mail.Subject.includes(absent), absent)
+        }
+    })
+
+    it('SMTP configured but unreachable: the 202 arrives promptly; one log line names the failure without the password', async () =>
+    {
+        const logged: string[] = []
+        mock.method(console, 'error', (...parts: unknown[]) => { logged.push(parts.map(part => part instanceof Error ? part.name + ': ' + part.message + (part.stack ?? '') : String(part)).join(' ')) })
+        try
+        {
+            F = await Fixture.Start({ Env: Fixture.MailEnv(await ClosedPort.Take()) })
+            const started = Date.now()
+            const queued = await F.Send('POST', C.PlansPath, await F.Bearer(), JSON.stringify(C.PlanBody))
+            const elapsed = Date.now() - started
+            assert.equal(queued.status, 202)
+            assert.ok(elapsed < 1000, 'the 202 is not held by the mail: ' + elapsed + ' ms')
+            const id = (JSON.parse(queued.body) as { approval: { id: string } }).approval.id
+            const deadline = Date.now() + 15_000
+            while (!logged.some(line => line.includes(id)) && Date.now() < deadline)
+            {
+                await new Promise(resolve => setTimeout(resolve, 20))
+            }
+            await new Promise(resolve => setTimeout(resolve, 200))
+            const lines = logged.filter(line => line.includes(id))
+            assert.equal(lines.length, 1, 'one log line for the failed mail: ' + logged.join(' / '))
+            assert.match(lines[0] as string, /ApprovalNotifyError/)
+            for (const line of logged)
+            {
+                assert.ok(!line.includes(Fixture.SmtpPassword), 'never the password')
+                assert.ok(!line.includes('ann@pragmatic-tech.ai') && !line.includes('bob@pragmatic-tech.ai'), 'never a recipient')
+            }
+            // The request stands: the approval is pending for staff (the badge and the Approvals page stay the signal).
+            const list = await F.Send('GET', '/api/automation/approvals?status=pending', { cookie: await F.StaffCookie() })
+            assert.deepEqual((JSON.parse(list.body) as { approvals: Array<{ id: string }> }).approvals.map(a => a.id), [id])
+        }
+        finally
+        {
+            mock.restoreAll()
+        }
     })
 })

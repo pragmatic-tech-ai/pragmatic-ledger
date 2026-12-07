@@ -102,9 +102,9 @@ export class ApprovalRowViewModel extends Observable
 }
 
 // Approvals: the Supervised approval queue, pending first. A status filter narrows it; the list polls while it is on
-// screen (the only polling page). Approve (a list-row command) and Refuse (a list-row command carrying the row's
-// reason) resolve an approval and refresh; a 409 means it was already resolved or expired, shown with the list
-// refreshed. The action opens the read-only detail.
+// screen (the only polling page, besides the header badge). Approve (a list-row command) and Refuse (a list-row
+// command carrying the row's reason) resolve an approval and refresh; a 409 means it was already resolved or expired,
+// shown with the list refreshed. The action opens the read-only detail.
 export class ApprovalsPageViewModel extends PageViewModel
 {
     private static readonly PendingStatus = 'pending'

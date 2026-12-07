@@ -193,7 +193,31 @@ describe('ApprovalsPageViewModel', () =>
         await detail.Refresh()
         assert.equal(fx.Host.Backs, 1)
         assert.deepEqual(fx.Host.BackNotices, [ApprovalDetailPageViewModel.NotFoundNotice])
-        assert.match(ApprovalDetailPageViewModel.NotFoundNotice, /not found/)
+        assert.equal(ApprovalDetailPageViewModel.NotFoundNotice, 'That approval was not found.')
+    })
+
+    it('a detail opened from a row whose approval is gone returns to the list with the same notice', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Fail('GET', '/api/automation/approvals/a', 404, 'not_found')
+        const detail = ApprovalDetailPageViewModel.Of(fx.Host, ApprovalSample.Of('a', 'pending') as never)
+        await detail.Refresh()
+        assert.deepEqual(fx.Host.BackNotices, [ApprovalDetailPageViewModel.NotFoundNotice])
+    })
+
+    it('a load raises the change of every field the detail shows', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Ok('GET', '/api/automation/approvals/a', ApprovalSample.Of('a', 'refused', { resolvedBy: 'ann@pragmatic-tech.ai', resolvedAt: '2026-12-06T00:00:00.000Z', reason: 'not now' }))
+        const detail = ApprovalDetailPageViewModel.ForId(fx.Host, 'a')
+        const raised = new Set<string>()
+        const fields = ['ActionLabel', 'StatusLabel', 'MethodPathLabel', 'Preview', 'SubmittedLabel', 'ExpiresLabel', 'ResolvedByLabel', 'ResolvedAtLabel', 'ReasonLabel', 'IsResolved', 'HasReason']
+        for (const field of fields)
+        {
+            detail.PropertyChanged(field).subscribe(() => { raised.add(field) })
+        }
+        await detail.Refresh()
+        assert.deepEqual([...raised].sort(), [...fields].sort())
     })
 
     it('ForId with another failure stays on the detail and says why', async () =>

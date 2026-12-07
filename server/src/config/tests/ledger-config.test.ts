@@ -212,7 +212,8 @@ describe('LedgerSettings: the approval mail group (all or none)', () =>
     it('none set: approval email is off, one startup line, no notifier', () =>
     {
         const mail = LedgerSettings.FromEnvironment(ConfigFixture.Environment()).ApprovalMail
-        assert.equal(mail.Enabled, false)
+        assert.equal(mail.Smtp, undefined)
+        assert.equal(mail.Recipients, undefined)
         assert.equal(mail.StartupLine, 'approval email: off (no SMTP settings)')
         assert.equal(mail.Notifier(), undefined)
     })
@@ -220,7 +221,6 @@ describe('LedgerSettings: the approval mail group (all or none)', () =>
     it('all set: the SMTP settings and the de-duplicated recipients; a notifier; the line counts recipients only', () =>
     {
         const mail = LedgerSettings.FromEnvironment({ ...ConfigFixture.Environment(), ...ConfigFixture.Mail() }).ApprovalMail
-        assert.equal(mail.Enabled, true)
         assert.equal(mail.Smtp?.Host, 'smtp.example.com')
         assert.equal(mail.Smtp?.Port, 465)
         assert.equal(mail.Smtp?.Tls, 'implicit')
@@ -228,6 +228,8 @@ describe('LedgerSettings: the approval mail group (all or none)', () =>
         assert.equal(mail.Smtp?.Ca, undefined)
         assert.deepEqual(mail.Recipients?.Addresses, ['ann@pragmatic-tech.ai', 'bob@pragmatic-tech.ai'])
         assert.equal(mail.StartupLine, 'approval email: on (2 recipients)')
+        const one = LedgerSettings.FromEnvironment({ ...ConfigFixture.Environment(), ...ConfigFixture.Mail(), PRAGMATIC_LEDGER_APPROVAL_NOTIFY_TO: 'ann@pragmatic-tech.ai' }).ApprovalMail
+        assert.equal(one.StartupLine, 'approval email: on (1 recipient)')
         assert.ok(mail.Notifier() !== undefined)
         assert.equal(LedgerApprovalMail.ConsoleTitle, 'Pragmatic ledger')
         for (const text of [mail.StartupLine, JSON.stringify(mail.Smtp), String(mail.Smtp)])
@@ -296,12 +298,19 @@ describe('LedgerSettings: the approval mail group (all or none)', () =>
             return true
         })
         const empty = { ...ConfigFixture.Environment(), ...ConfigFixture.Mail(), PRAGMATIC_LEDGER_SMTP_PASSWORD_FILE: ConfigFixture.Empty('empty-password') }
-        assert.throws(() => LedgerSettings.FromEnvironment(empty), (err: unknown) => err instanceof LedgerSettingsError && /^invalid SMTP settings: .*empty/.test(err.Problems[0] as string))
+        assert.throws(() => LedgerSettings.FromEnvironment(empty), (err: unknown) =>
+        {
+            assert.ok(err instanceof LedgerSettingsError)
+            assert.deepEqual(err.Problems, ['empty secret file PRAGMATIC_LEDGER_SMTP_PASSWORD_FILE'])
+            assert.ok(!err.message.includes('empty-password'), 'never the path')
+            return true
+        })
     })
 
     it('the public URL is the approval link base: https, or http only on loopback', () =>
     {
         assert.equal(LedgerSettings.FromEnvironment({ ...ConfigFixture.Environment(), PRAGMATIC_LEDGER_PUBLIC_URL: 'http://localhost:8080' }).PublicUrl.port, '8080')
-        assert.throws(() => LedgerSettings.FromEnvironment({ ...ConfigFixture.Environment(), PRAGMATIC_LEDGER_PUBLIC_URL: 'http://ledger.mesh.pragmatic-tech.ai' }), (err: unknown) => err instanceof LedgerSettingsError && err.Problems.includes('invalid PRAGMATIC_LEDGER_PUBLIC_URL'))
+        assert.throws(() => LedgerSettings.FromEnvironment({ ...ConfigFixture.Environment(), PRAGMATIC_LEDGER_PUBLIC_URL: 'http://ledger.mesh.pragmatic-tech.ai' }), (err: unknown) => err instanceof LedgerSettingsError && err.Problems.includes('invalid PRAGMATIC_LEDGER_PUBLIC_URL (https, or http on a loopback host: approval links point at it)'))
+        assert.match(LedgerComponent.PublicUrlSetting.Description, /https; http only on a loopback host/)
     })
 })

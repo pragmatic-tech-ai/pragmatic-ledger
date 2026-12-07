@@ -4,8 +4,8 @@ import { LedgerApplication } from './ledger-application.js'
 
 /**
  * The `pragmatic-ledgerd` process: reads its settings (refusing to start, exit 78, when a setting or secret file is
- * missing or malformed, or the SMTP settings group is partly set), logs whether approval email is on, composes the ledger, listens, and on SIGTERM / SIGINT stops cleanly. Resolves with the exit
- * code once it has stopped.
+ * missing or malformed, or the SMTP settings group is partly set), logs whether approval email is on, composes the
+ * ledger, listens, and on SIGTERM / SIGINT stops cleanly. Resolves with the exit code once it has stopped.
  */
 export class LedgerDaemon
 {

@@ -1,12 +1,12 @@
-import { accessSync, constants as FsConstants, statSync } from 'node:fs'
+import { accessSync, constants as FsConstants, readFileSync, statSync } from 'node:fs'
 import { AutomationLinks } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { SettingType } from '@pragmatic-tech-ai/pragmatic-component'
 import { LedgerApprovalMail } from './ledger-approval-mail.js'
 import { LedgerComponent } from './ledger-component.js'
 import type { LedgerSetting } from './ledger-component.js'
 
-/** Why the ledger refuses to start: the settings that are missing, malformed or whose secret file is unreadable,
- *  named by their environment variables; never a value. */
+/** Why the ledger refuses to start: the settings that are missing, malformed or whose secret file is unreadable or
+ *  empty, named by their environment variables; never a value. */
 export class LedgerSettingsError extends Error
 {
     private static readonly ErrorName = 'LedgerSettingsError'
@@ -30,6 +30,9 @@ export class LedgerSettings
     private static readonly InvalidPrefix = 'invalid '
     private static readonly UnreadablePrefix = 'unreadable secret file '
     private static readonly UnreadableFilePrefix = 'unreadable file '
+    private static readonly EmptyPrefix = 'empty secret file '
+    private static readonly LinkBaseSuffix = ' (https, or http on a loopback host: approval links point at it)'
+    private static readonly Utf8 = 'utf8'
     private static readonly ListSeparator = ','
     private static readonly TrueValues: ReadonlySet<string> = new Set(['true', '1', 'yes'])
     private static readonly FalseValues: ReadonlySet<string> = new Set(['false', '0', 'no'])
@@ -78,6 +81,11 @@ export class LedgerSettings
                 problems.push(LedgerSettings.UnreadablePrefix + setting.Source)
                 continue
             }
+            if (setting.Secret && LedgerSettings.Blank(raw))
+            {
+                problems.push(LedgerSettings.EmptyPrefix + setting.Source)
+                continue
+            }
             if (LedgerComponent.FileSettings.has(setting) && !LedgerSettings.Readable(raw))
             {
                 problems.push(LedgerSettings.UnreadableFilePrefix + setting.Source)
@@ -85,7 +93,7 @@ export class LedgerSettings
             }
             if (setting === LedgerComponent.PublicUrlSetting && !LedgerSettings.IsLinkBase(raw))
             {
-                problems.push(LedgerSettings.InvalidPrefix + setting.Source)
+                problems.push(LedgerSettings.InvalidPrefix + setting.Source + LedgerSettings.LinkBaseSuffix)
                 continue
             }
             values.set(LedgerSettings.Key(setting), value)
@@ -172,6 +180,19 @@ export class LedgerSettings
         catch
         {
             return false
+        }
+    }
+
+    /** A secret file holding nothing but whitespace: no secret at all. */
+    private static Blank(path: string): boolean
+    {
+        try
+        {
+            return readFileSync(path, LedgerSettings.Utf8).trim() === ''
+        }
+        catch
+        {
+            return true
         }
     }
 

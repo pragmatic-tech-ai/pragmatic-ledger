@@ -31,7 +31,8 @@ export class LedgerApprovalMail
     private static readonly Group: readonly LedgerSetting[] = [...LedgerApprovalMail.Needed, LedgerComponent.SmtpCaFileSetting]
     private static readonly OffLine = 'approval email: off (no SMTP settings)'
     private static readonly OnPrefix = 'approval email: on ('
-    private static readonly OnSuffix = ' recipients)'
+    private static readonly OneRecipientSuffix = ' recipient)'
+    private static readonly RecipientsSuffix = ' recipients)'
     private static readonly MissingPrefix = 'missing '
     private static readonly AllOrNoneSuffix = ' (the SMTP settings are all or none)'
     private static readonly InvalidSmtpPrefix = 'invalid SMTP settings: '
@@ -97,16 +98,16 @@ export class LedgerApprovalMail
         return smtp === undefined || recipients === undefined ? M.Off : new LedgerApprovalMail(smtp, recipients)
     }
 
-    public get Enabled(): boolean
-    {
-        return this.Smtp !== undefined && this.Recipients !== undefined
-    }
-
     /** The one startup line: off, or on with the recipient count (never an address, the server or the user). */
     public get StartupLine(): string
     {
         const M = LedgerApprovalMail
-        return this.Recipients === undefined ? M.OffLine : M.OnPrefix + this.Recipients.Addresses.length + M.OnSuffix
+        if (this.Recipients === undefined)
+        {
+            return M.OffLine
+        }
+        const count = this.Recipients.Addresses.length
+        return M.OnPrefix + count + (count === 1 ? M.OneRecipientSuffix : M.RecipientsSuffix)
     }
 
     /** The approval-queued notifier (mail over SMTP, or over `sender` when a test injects one); undefined when off. */
