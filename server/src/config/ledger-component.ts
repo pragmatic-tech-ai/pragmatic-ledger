@@ -27,6 +27,7 @@ export enum LedgerOption
     Central = 'central',
     Paddle = 'paddle',
     Platform = 'platform',
+    Mail = 'mail',
 }
 
 /**
@@ -61,6 +62,7 @@ export class LedgerComponent
         [LedgerOption.Central, 'The central login whose ID tokens the personal cabinet forwards, and the cabinet link secret.'],
         [LedgerOption.Paddle, 'Paddle Billing: API, key and webhook secret.'],
         [LedgerOption.Platform, 'Where entitlement statements go: the platform admin console over the mesh.'],
+        [LedgerOption.Mail, 'Approval email (optional, all or none): when an agent queues an approval, the configured recipients are mailed a link to it over SMTP. Best effort; the header badge and the Approvals page stay the signal.'],
     ])
 
     public static readonly PortSetting = new LedgerSetting(LedgerOption.Core, 'port', SettingType.Integer, 'PRAGMATIC_LEDGER_PORT', 'Port of the staff UI, its API and the ledger internal API (mesh only).', false, false, LedgerComponent.AppPort)
@@ -87,6 +89,18 @@ export class LedgerComponent
     public static readonly PaddleWebhookToleranceSecondsSetting = new LedgerSetting(LedgerOption.Paddle, 'webhookToleranceSeconds', SettingType.Integer, 'PRAGMATIC_LEDGER_PADDLE_WEBHOOK_TOLERANCE_SECONDS', 'How old a signed webhook may be, in seconds.', false, false, 5)
     public static readonly PlatformAdminUrlSetting = new LedgerSetting(LedgerOption.Platform, 'adminUrl', SettingType.Url, 'PRAGMATIC_LEDGER_PLATFORM_ADMIN_URL', 'The http(s) URL of the platform admin console internal API (mesh).', true)
     public static readonly PlatformEntitlementsSecretSetting = new LedgerSetting(LedgerOption.Platform, 'entitlementsSecret', SettingType.String, 'PRAGMATIC_LEDGER_ENTITLEMENTS_SECRET_FILE', 'The shared secret of the ledger to platform admin console entitlements link (a mounted secret file, at least 32 bytes).', true, true)
+    public static readonly SmtpHostSetting = new LedgerSetting(LedgerOption.Mail, 'host', SettingType.String, 'PRAGMATIC_LEDGER_SMTP_HOST', 'The SMTP server host name.')
+    public static readonly SmtpPortSetting = new LedgerSetting(LedgerOption.Mail, 'port', SettingType.Integer, 'PRAGMATIC_LEDGER_SMTP_PORT', 'The SMTP server port (465 for implicit TLS, 587 for STARTTLS).')
+    public static readonly SmtpTlsSetting = new LedgerSetting(LedgerOption.Mail, 'tls', SettingType.String, 'PRAGMATIC_LEDGER_SMTP_TLS', 'How the SMTP connection is secured: implicit or starttls (plaintext is not offered).')
+    public static readonly SmtpUserSetting = new LedgerSetting(LedgerOption.Mail, 'user', SettingType.String, 'PRAGMATIC_LEDGER_SMTP_USER', 'The SMTP user.')
+    public static readonly SmtpPasswordSetting = new LedgerSetting(LedgerOption.Mail, 'password', SettingType.String, 'PRAGMATIC_LEDGER_SMTP_PASSWORD_FILE', 'The SMTP password (a mounted secret file).', false, true)
+    public static readonly SmtpFromSetting = new LedgerSetting(LedgerOption.Mail, 'from', SettingType.String, 'PRAGMATIC_LEDGER_SMTP_FROM', 'The from address of approval mail (address or Name <address>).')
+    public static readonly SmtpCaFileSetting = new LedgerSetting(LedgerOption.Mail, 'caFile', SettingType.String, 'PRAGMATIC_LEDGER_SMTP_CA_FILE', 'A PEM CA file (a mounted config or secret file) trusted besides the public roots for the SMTP server: a relay on a private CA.')
+    public static readonly ApprovalNotifyToSetting = new LedgerSetting(LedgerOption.Mail, 'notifyTo', SettingType.String, 'PRAGMATIC_LEDGER_APPROVAL_NOTIFY_TO', 'Who is mailed when an agent queues an approval: an explicit address list (comma or space separated).')
+
+    /** Settings that name a file which is not a secret (a CA bundle): it must be readable at start, and it is not
+     *  mounted as a secret. */
+    public static readonly FileSettings: ReadonlySet<LedgerSetting> = new Set([LedgerComponent.OidcCaBundleSetting, LedgerComponent.SmtpCaFileSetting])
 
     public static readonly Settings: readonly LedgerSetting[] = [
         LedgerComponent.PortSetting,
@@ -113,6 +127,14 @@ export class LedgerComponent
         LedgerComponent.PaddleWebhookToleranceSecondsSetting,
         LedgerComponent.PlatformAdminUrlSetting,
         LedgerComponent.PlatformEntitlementsSecretSetting,
+        LedgerComponent.SmtpHostSetting,
+        LedgerComponent.SmtpPortSetting,
+        LedgerComponent.SmtpTlsSetting,
+        LedgerComponent.SmtpUserSetting,
+        LedgerComponent.SmtpPasswordSetting,
+        LedgerComponent.SmtpFromSetting,
+        LedgerComponent.SmtpCaFileSetting,
+        LedgerComponent.ApprovalNotifyToSetting,
     ]
 
     public static Descriptor(): ComponentDescriptor

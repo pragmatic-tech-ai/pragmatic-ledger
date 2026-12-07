@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AppHost, AppHostConfig, AuditTrail, AutomationCeiling, AutomationEndpoint, AutomationGate, CatalogueConsole, HttpMethod, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SessionTokenRetention, SessionTokenVault, SqlApprovalRepository, SqlAuditRepository, SqlAutomationPolicyRepository, SqlSessionRepository, SqlSessionTokenRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
+import { AppHost, AppHostConfig, AuditTrail, AutomationCeiling, AutomationEndpoint, AutomationGate, AutomationLinks, CatalogueConsole, HttpMethod, InternalApiCredential, MuralBundle, OidcLoginEndpoint, OidcRelyingParty, ProblemMapper, RouteTable, SessionCookie, SessionGate, SessionPolicy, SessionStore, SessionTokenRetention, SessionTokenVault, SqlApprovalRepository, SqlAuditRepository, SqlAutomationPolicyRepository, SqlSessionRepository, SqlSessionTokenRepository } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { PaddleApiKey, PaddleClient, PaddleWebhookSignature } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import type { IPaddleHttp } from '@pragmatic-tech-ai/pragmatic-commerce-paddle'
 import { CustomerCallAuthenticator, EntitlementSender, EntitlementsLink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { CentralLoginTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-pragmatic'
 import type { IHttpClient } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
+import type { IMailSender } from '@pragmatic-tech-ai/pragmatic-mail'
 import { LedgerApiLink, LedgerApiRoutes } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { PgSession, SqlOidcFlowStateStore } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
 import { PostgresPoolFactory } from '@pragmatic-tech-ai/pragmatic-realm-custom'
@@ -35,6 +36,8 @@ export interface LedgerSeams
     /** Where the staff UI bundle is; default `ui/dist` of this repository (beside `server/` in the image too). */
     BundleRoot?: string
     DispatchIntervalMs?: number
+    /** Where approval mail goes instead of SMTP (an in-process sink); used only when the SMTP settings group is set. */
+    MailSender?: IMailSender
 }
 
 /**
@@ -132,8 +135,15 @@ export class LedgerApplication
         // The automation gate and the realm service bearer are always wired: a service principal (the coordinator's
         // realm service account) runs Autonomous actions, queues Supervised ones for a staff approval, and is refused
         // None ones; a staff human (cookie session) is never touched by the gate. The staff realm that signs staff in
-        // is the same realm that issues the service token, so the bearer rides the realm HTTP seam.
-        const automation = new AutomationGate(await SqlAutomationPolicyRepository.Open(session), await SqlApprovalRepository.Open(session))
+        // is the same realm that issues the service token, so the bearer rides the realm HTTP seam. Each approval
+        // carries its console link (<public URL>/?approval=<id>, no authority: approving still needs a staff session);
+        // a new one is mailed to the configured recipients when the SMTP settings group is set (best effort, after the
+        // 202: a failed send is logged and never touches the request).
+        const automation = new AutomationGate(await SqlAutomationPolicyRepository.Open(session), await SqlApprovalRepository.Open(session), undefined, {
+            Console: CatalogueConsole.Ledger,
+            Links: new AutomationLinks(publicUrl.origin),
+            Notifier: settings.ApprovalMail.Notifier(seams.MailSender),
+        })
         const serviceBearer = new LedgerServiceBearer(LedgerServiceBearerSettings.Of(settings, seams.RealmHttp))
         const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }), retention, serviceBearer)
 
