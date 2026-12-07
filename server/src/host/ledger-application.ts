@@ -63,6 +63,9 @@ export class LedgerApplication
      *  UI shows its sign-in page there instead of going straight back to the realm. */
     public static readonly SignedOutPath = '/signed-out'
     private static readonly CallbackPath = '/auth/oidc/callback'
+    /** Where a sign-in may return to (its begin's `return`, admitted by app-host's ReturnPathPolicy, carried in the
+     *  flow state): any plain own-origin path, so an approval link (`/?approval=<id>`) survives the sign-in. */
+    private static readonly ReturnPaths: readonly string[] = ['/']
     /** The sign-out route app-host's OidcLoginEndpoint registers (SessionEndpoint's default): a mutation, so it carries
      *  a catalogue id. Ending one's own session is fully delegable — ceiling Autonomous. */
     private static readonly LogoutPath = '/api/logout'
@@ -148,7 +151,7 @@ export class LedgerApplication
         const gate = new SessionGate(sessions, new SessionCookie({ Name: A.SessionCookieName, Secure: publicUrl.protocol === A.HttpsProtocol }), retention, serviceBearer)
 
         const routes = new RouteTable()
-        A.MountSignIn(routes, new OidcLoginEndpoint(relyingParty, realm, gate, { PostLogoutRedirectUri: new URL(A.SignedOutPath, publicUrl).toString(), SignOut: { Log: A.Log } }))
+        A.MountSignIn(routes, new OidcLoginEndpoint(relyingParty, realm, gate, { PostLogoutRedirectUri: new URL(A.SignedOutPath, publicUrl).toString(), ReturnPaths: A.ReturnPaths, SignOut: { Log: A.Log } }))
         new StaffApiRoutes(ledger, auditRepository, LedgerComponent.StaffRole, settings.CentralIssuer).MountOn(routes)
         A.MountInternalApi(routes, new LedgerApiRoutes(new LedgerApiService(ledger, new PaddleBilling(paddle)), customers))
         new AutomationEndpoint(automation, { Console: CatalogueConsole.Ledger, Resolver: { AppRole: LedgerComponent.StaffRole } }).Register(routes)
