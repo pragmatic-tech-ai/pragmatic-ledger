@@ -190,8 +190,9 @@ export class LedgerApplication
 
     /** Registers the OIDC sign-in surface, cataloguing its one mutation (POST /api/logout) so the always-on gate's
      *  completeness check passes. The endpoint offers no catalogue tag, so its routes are registered into a scratch
-     *  table and re-homed, the logout route carrying ledger.session.logout / Autonomous. */
-    private static MountSignIn(routes: RouteTable, endpoint: OidcLoginEndpoint): void
+     *  table and re-homed, the logout route carrying ledger.session.logout / Autonomous. Public so the catalogue test builds
+     *  the production table through this very step. */
+    public static MountSignIn(routes: RouteTable, endpoint: OidcLoginEndpoint): void
     {
         const scratch = new RouteTable()
         endpoint.Register(scratch)
@@ -208,7 +209,7 @@ export class LedgerApplication
      *  mutations but carry no service session (HMAC / central-login only), so the automation gate can never govern
      *  them; they stay outside the console catalogue, as they are today, flagged Reads to escape the completeness
      *  check the gate turns on. */
-    private static MountInternalApi(routes: RouteTable, api: LedgerApiRoutes): void
+    public static MountInternalApi(routes: RouteTable, api: LedgerApiRoutes): void
     {
         for (const definition of api.Definitions())
         {
