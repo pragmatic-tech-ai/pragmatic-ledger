@@ -13,6 +13,10 @@ export class LedgerShellConfig
 {
     public static readonly ProductName = 'Pragmatic Ledger'
     public static readonly SignedOutPath = '/signed-out'
+    // The application role that resolves agent approvals (the server's LedgerComponent.StaffRole, its automation
+    // Resolver): only a session holding it sees the pending badge or opens an approval link's detail. The browser
+    // only shapes the page by it; the server stays the gate.
+    public static readonly ResolverRole = 'staff'
 
     public static readonly Config = new AppShellConfig({
         ProductName: LedgerShellConfig.ProductName,

@@ -1,16 +1,18 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { ServiceProvider, type Application } from '@pragmatic-tech-ai/mural/runtime'
-import { AppSession, AppSessionService, BootOutcome } from '@pragmatic-tech-ai/pragmatic-app-shell'
+import { AppSession, AppSessionService, BootOutcome, DeepLink } from '@pragmatic-tech-ai/pragmatic-app-shell'
 import { LedgerApiClient } from '../../api/ledger-api-client.js'
 import { LedgerBoot, type ILedgerApplicationLoader, type ILedgerPage } from '../../boot/ledger-boot.js'
 import { LedgerShellConfig } from '../../boot/ledger-shell-config.js'
 import { LedgerSignInHost } from '../../boot/ledger-sign-in-host.js'
+import { ApprovalDetailPageViewModel } from '../../sections/approvals/approval-detail-page-view-model.js'
+import { ApprovalsPageViewModel } from '../../sections/approvals/approvals-page-view-model.js'
 import { AuditPageViewModel } from '../../sections/audit/audit-page-view-model.js'
 import { ClientDetailPageViewModel } from '../../sections/clients/client-detail-page-view-model.js'
 import { ClientsPageViewModel } from '../../sections/clients/clients-page-view-model.js'
 import { PlansPageViewModel } from '../../sections/plans/plans-page-view-model.js'
-import { FakeLedgerServer, Samples, TestPageHost, Tick } from '../../tests/ledger-test-fixtures.js'
+import { FakeLedgerServer, ManualPoll, ManualVisibility, Samples, TestPageHost, Tick } from '../../tests/ledger-test-fixtures.js'
 import { LedgerSection } from '../ledger-section.js'
 import { LedgerShellService } from '../ledger-shell-service.js'
 import { PageState } from '../page-view-model.js'
@@ -48,7 +50,42 @@ class ShellFixture
     public readonly Client = new TestPageHost(this.Server).Client
     /** The client as the browser boot builds it: the ledger's own shell configuration (its signed-out page included). */
     public readonly BootClient = new LedgerApiClient(LedgerShellConfig.Config, this.Server.Fetch)
-    public readonly Shell = new LedgerShellService(new ServiceProvider())
+    public readonly Poll = new ManualPoll()
+    public readonly Visibility = new ManualVisibility()
+    public readonly Shell = new LedgerShellService(new ServiceProvider(), this.Poll.Start, this.Visibility)
+
+    public static readonly PendingPath = '/api/automation/approvals?status=pending'
+
+    public static Staff(): AppSession
+    {
+        return AppSession.FromWire({ subject: 's1', claims: { email: ['ann@pragmatic.test'], app_roles: ['staff'] } }, LedgerShellConfig.Config)
+    }
+
+    /** Signed in, without the ledger's staff role: not a resolver. */
+    public static Outsider(): AppSession
+    {
+        return AppSession.FromWire({ subject: 's2', claims: { email: ['bob@pragmatic.test'], app_roles: [] } }, LedgerShellConfig.Config)
+    }
+
+    public static Approval(id: string, status: string = 'pending'): Record<string, unknown>
+    {
+        return { id, status, action: 'ledger.plan.upsert', method: 'POST', path: '/api/ledger/plans', preview: '{}', submittedAt: '2026-12-05T00:00:00.000Z', expiresAt: '2026-12-12T00:00:00.000Z' }
+    }
+
+    /** One approval `a` exists and is pending; every list answers it. */
+    public WithApproval(): ShellFixture
+    {
+        this.Server
+            .Ok('GET', ShellFixture.PendingPath, { approvals: [ShellFixture.Approval('a')] })
+            .Ok('GET', '/api/automation/approvals', { approvals: [ShellFixture.Approval('a')] })
+            .Ok('GET', '/api/automation/approvals/a', ShellFixture.Approval('a'))
+        return this
+    }
+
+    public get AutomationRequests(): number
+    {
+        return this.Server.Requests.filter(r => r.Path.startsWith('/api/automation/')).length
+    }
 }
 
 describe('LedgerShellService', () =>
@@ -104,6 +141,85 @@ describe('LedgerShellService', () =>
         assert.equal(fx.Shell.Current, list)
     })
 
+    it('a staff resolver opening an approval link lands on that approval\'s detail, over the Approvals list', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        await fx.Shell.Start(fx.Client, ShellFixture.Staff(), DeepLink.Of('?approval=a'))
+        await Tick.Settle()
+        assert.equal(fx.Shell.ActiveSection, LedgerSection.Approvals)
+        assert.ok(fx.Shell.Current instanceof ApprovalDetailPageViewModel)
+        assert.equal(fx.Shell.Current.ApprovalId, 'a')
+        assert.equal(fx.Shell.Current.State, PageState.Populated)
+        assert.equal(fx.Shell.Current.ActionLabel, 'ledger.plan.upsert')
+        fx.Shell.Back()
+        assert.ok(fx.Shell.Current instanceof ApprovalsPageViewModel, 'Back returns to the Approvals list')
+        fx.Shell.dispose()
+    })
+
+    it('an approval link whose approval does not exist lands on the Approvals list with a not-found notice, not a blank page', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        await fx.Shell.Start(fx.Client, ShellFixture.Staff(), DeepLink.Of('?approval=missing'))
+        await Tick.Settle()
+        assert.ok(fx.Shell.Current instanceof ApprovalsPageViewModel)
+        assert.equal(fx.Shell.ActiveSection, LedgerSection.Approvals)
+        assert.equal(fx.Shell.Current.NoticeText, ApprovalDetailPageViewModel.NotFoundNotice)
+        assert.equal(fx.Shell.Current.IsPopulated, true)
+        fx.Shell.dispose()
+    })
+
+    it('a non-resolver gets no detail page and no badge: the link is ignored and nothing about approvals is asked', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        await fx.Shell.Start(fx.Client, ShellFixture.Outsider(), DeepLink.Of('?approval=a'))
+        await Tick.Settle()
+        assert.ok(fx.Shell.Current instanceof ClientsPageViewModel)
+        assert.equal(fx.Shell.PendingApprovals.IsVisible, false)
+        assert.equal(fx.AutomationRequests, 0)
+        assert.equal(fx.Poll.Starts, 0)
+        // No session at all (as before Lane F2): no badge either.
+        const bare = new ShellFixture().WithApproval()
+        await bare.Shell.Start(bare.Client)
+        assert.equal(bare.AutomationRequests, 0)
+    })
+
+    it('a resolver without a link opens Clients and the header badge counts the pending agent approvals', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        await fx.Shell.Start(fx.Client, ShellFixture.Staff())
+        await Tick.Settle()
+        assert.ok(fx.Shell.Current instanceof ClientsPageViewModel)
+        assert.equal(fx.Shell.PendingApprovals.IsVisible, true)
+        assert.equal(fx.Shell.PendingApprovals.Text, '1 agent approval')
+        assert.equal(fx.Poll.Running, 1)
+        fx.Shell.PendingApprovals.OpenCommand.Execute(undefined)
+        await Tick.Settle()
+        assert.equal(fx.Shell.ActiveSection, LedgerSection.Approvals, 'the badge brings Approvals forward')
+        assert.ok(fx.Shell.Current instanceof ApprovalsPageViewModel)
+        fx.Shell.dispose()
+    })
+
+    it('disposing the shell (the app discarded) stops the badge poll', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        await fx.Shell.Start(fx.Client, ShellFixture.Staff())
+        assert.equal(fx.Poll.Running, 1)
+        fx.Shell.dispose()
+        assert.equal(fx.Poll.Running, 0)
+        assert.equal(fx.Visibility.Watchers, 0)
+    })
+
+    it('Back with a notice hands it to the page it returns to', async () =>
+    {
+        const fx = new ShellFixture()
+        await fx.Shell.Start(fx.Client)
+        const list = fx.Shell.Current
+        fx.Shell.Present(new ClientDetailPageViewModel(fx.Shell, 'acme'))
+        fx.Shell.Back('Gone.')
+        assert.equal(fx.Shell.Current, list)
+        assert.equal(list?.NoticeText, 'Gone.')
+    })
+
     it('selecting a section drops the stack', async () =>
     {
         const fx = new ShellFixture()
@@ -120,10 +236,11 @@ describe('LedgerShellService', () =>
 class FakeLoader implements ILedgerApplicationLoader
 {
     public readonly Mounted: Application[] = []
+    public readonly Poll = new ManualPoll()
     public readonly Shell = FakeLoader.App(p =>
     {
         p.register(AppSessionService.Key, q => new AppSessionService(q))
-        p.register(LedgerShellService.Key, q => new LedgerShellService(q))
+        p.register(LedgerShellService.Key, q => new LedgerShellService(q, this.Poll.Start, new ManualVisibility()))
     })
     public readonly SignIn = FakeLoader.App(p => p.register(LedgerSignInHost.Key, q => new LedgerSignInHost(q)))
 
@@ -203,6 +320,61 @@ describe('LedgerBoot', () =>
         fx.Server.Fail('GET', '/api/ledger/audit', 401, 'Session expired')
         await shell.Select(LedgerSection.Audit)
         assert.equal(reloader.Count, 1)
+    })
+
+    it('StartShell hands the shell the deep link the boot read: a staff member lands on the approval', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        const loader = new FakeLoader()
+        const boot = new LedgerBoot(fx.Client, loader, new FakePage())
+        const app = await boot.LoadShell()
+        await boot.StartShell(app, BootFixture.Session(), fx.Client, DeepLink.Of('?approval=a'))
+        await Tick.Settle()
+        const shell = app.Services.getRequired(LedgerShellService.Key)
+        assert.ok(shell.Current instanceof ApprovalDetailPageViewModel)
+        assert.equal(shell.Current.ApprovalId, 'a')
+        shell.dispose()
+    })
+
+    it('the whole boot at /?approval=a with a staff session opens that approval', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        fx.Server.Ok('GET', LedgerShellConfig.Config.Paths.Session, { subject: 's1', claims: { email: ['ann@pragmatic.test'], app_roles: ['staff'] } })
+        const loader = new FakeLoader()
+        const outcome = await new LedgerBoot(fx.BootClient, loader, new FakePage('/', '?approval=a')).Start()
+        await Tick.Settle()
+        assert.equal(outcome, BootOutcome.Shell)
+        const shell = loader.Shell.Services.getRequired(LedgerShellService.Key)
+        assert.ok(shell.Current instanceof ApprovalDetailPageViewModel)
+        assert.equal(shell.Current.ApprovalId, 'a')
+        shell.dispose()
+    })
+
+    it('signed out at /?approval=a, the browser leaves for sign-in carrying return=/?approval=a', async () =>
+    {
+        const fx = new ShellFixture()
+        fx.Server.Fail('GET', LedgerShellConfig.Config.Paths.Session, 401, 'Not signed in')
+        const page = new FakePage('/', '?approval=a')
+        assert.equal(await new LedgerBoot(fx.BootClient, new FakeLoader(), page).Start(), BootOutcome.Redirected)
+        assert.equal(page.Visited.length, 1)
+        const begin = new URL(page.Visited[0], 'https://ledger.test')
+        assert.equal(begin.pathname, LedgerShellConfig.Config.Paths.OidcBegin)
+        assert.equal(begin.searchParams.get('return'), '/?approval=a')
+    })
+
+    it('a resolver session in the boot starts the badge; a non-resolver session does not', async () =>
+    {
+        const fx = new ShellFixture().WithApproval()
+        const staff = new FakeLoader()
+        const boot = new LedgerBoot(fx.Client, staff, new FakePage())
+        await boot.StartShell(await boot.LoadShell(), BootFixture.Session())
+        assert.equal(staff.Poll.Running, 1)
+        staff.Shell.Services.getRequired(LedgerShellService.Key).dispose()
+        const outsider = new FakeLoader()
+        const other = new LedgerBoot(fx.Client, outsider, new FakePage())
+        await other.StartShell(await other.LoadShell(), ShellFixture.Outsider())
+        assert.equal(outsider.Poll.Starts, 0)
+        assert.equal(outsider.Shell.Services.getRequired(LedgerShellService.Key).PendingApprovals.IsVisible, false)
     })
 
     it('Log out in the shell header ends the realm session too: the browser leaves for its end-session, once, without a reload', async () =>

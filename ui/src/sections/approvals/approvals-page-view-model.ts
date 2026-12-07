@@ -5,10 +5,8 @@ import { LedgerFormat } from '../../shell/ledger-format.js'
 import { OptionViewModel } from '../../shell/option-view-model.js'
 import type { ILedgerPageHost } from '../../shell/page-host.js'
 import { PageViewModel } from '../../shell/page-view-model.js'
+import { IntervalPoll, type PollStart } from '../../shell/poll.js'
 import { ApprovalDetailPageViewModel } from './approval-detail-page-view-model.js'
-
-// Starts a repeating tick and answers the stop function. The approvals list polls through this; tests pass a fake.
-export type PollStart = (tick: () => void) => () => void
 
 // One approval in the queue: its action, the request it covers, when it was submitted and when it expires. Approve and
 // Refuse are list-row commands, offered only while it is pending; Refuse carries this row's reason (1-500 chars). The
@@ -127,8 +125,9 @@ export class ApprovalsPageViewModel extends PageViewModel
     private readonly poll: PollStart
     private selectedStatus = ApprovalsPageViewModel.AllValue
     private stopPoll: (() => void) | undefined
+    private deactivated = false
 
-    public constructor(host: ILedgerPageHost, poll: PollStart = ApprovalsPageViewModel.IntervalPoll)
+    public constructor(host: ILedgerPageHost, poll: PollStart = IntervalPoll.Every(ApprovalsPageViewModel.PollIntervalMs))
     {
         super(host)
         this.poll = poll
@@ -219,15 +218,17 @@ export class ApprovalsPageViewModel extends PageViewModel
         return this.rows.Count > 0
     }
 
+    // Stops the poll for good: the page has left the screen, so a load still in flight never starts it again.
     public override Deactivate(): void
     {
+        this.deactivated = true
         this.stopPoll?.()
         this.stopPoll = undefined
     }
 
     private StartPolling(): void
     {
-        if (this.stopPoll !== undefined)
+        if (this.stopPoll !== undefined || this.deactivated)
         {
             return
         }
@@ -245,7 +246,7 @@ export class ApprovalsPageViewModel extends PageViewModel
     {
         if (row instanceof ApprovalRowViewModel)
         {
-            this.Host.Present(new ApprovalDetailPageViewModel(this.Host, row.Approval))
+            this.Host.Present(ApprovalDetailPageViewModel.Of(this.Host, row.Approval))
         }
     }
 
@@ -289,11 +290,5 @@ export class ApprovalsPageViewModel extends PageViewModel
             throw e
         }
         await this.Refresh()
-    }
-
-    private static IntervalPoll(tick: () => void): () => void
-    {
-        const handle = setInterval(tick, ApprovalsPageViewModel.PollIntervalMs)
-        return () => clearInterval(handle)
     }
 }

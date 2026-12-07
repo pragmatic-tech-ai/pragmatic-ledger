@@ -1,6 +1,7 @@
 // approvals.resources.mu - the Approvals section: the Supervised approval
 // queue (pending first), a status filter, Approve and Refuse (with a reason)
-// as list-row commands, and a read-only detail opened from a row.
+// as list-row commands, and a read-only detail opened from a row or from an
+// approval link (whose approval may not exist: the list then says so).
 
 import ApprovalsPageViewModel from "./approvals-page-view-model.js"
 import ApprovalRowViewModel from "./approvals-page-view-model.js"
@@ -19,6 +20,8 @@ resources ApprovalsResources {
                     ComboBox [ ItemsSource = $StatusOptions, SelectedItem = $SelectedStatusOption, Width = 180 ]
                 }
 
+                TextBlock [ Text = $NoticeText, Foreground = @StateWarningInk, TextWrapping = Wrap, Margin = (0,0,0,12),
+                            Visibility = $HasNotice << ToVisibility ]
                 TextBlock [ Text = $CommandErrorText, Foreground = @StateDangerInk, TextWrapping = Wrap, Margin = (0,0,0,12),
                             Visibility = $CommandErrorText << ToVisibility ]
 
@@ -76,6 +79,8 @@ resources ApprovalsResources {
                 Button [ Variant = Secondary, Command = $BackCommand, HorizontalAlignment = Left, Margin = (0,0,0,12) ] {
                     TextBlock [ Text = "Back" ]
                 }
+                TextBlock [ Text = "Loading the approval...", Foreground = @Fg2, Visibility = $IsLoading << ToVisibility ]
+                TextBlock [ Text = $ErrorText, Foreground = @StateDangerInk, TextWrapping = Wrap, Visibility = $IsError << ToVisibility ]
                 TextBlock [ Text = $ActionLabel, Style = @H3, Foreground = @Fg0 ]
                 TextBlock [ Text = $StatusLabel, Style = @UiCaption, Foreground = @Fg2, Margin = (0,2,0,12) ]
                 TextBlock [ Text = $MethodPathLabel, Foreground = @Fg1, Margin = (0,0,0,12) ]

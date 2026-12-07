@@ -5,7 +5,9 @@ import {
     BrowserPage,
     BrowserShellMount,
     type AppSession,
+    type AppSessionClient,
     type BootOutcome,
+    type DeepLink,
     type IPageNavigator,
     type IPageReloader,
     type IShellApplications,
@@ -105,11 +107,12 @@ export class LedgerBoot implements IShellApplications<Application>
         app.Services.getRequired(LedgerSignInHost.Key).Page.ShowError(message)
     }
 
-    // Binds the session (so a 401 anywhere returns to sign-in) and opens the first section.
-    public StartShell(app: Application, session: AppSession): Promise<void>
+    // Binds the session (so a 401 anywhere returns to sign-in) and starts the shell with it and the page's approval
+    // link (`?approval=<id>`, validated by the shell's DeepLink): a staff resolver lands on that approval.
+    public StartShell(app: Application, session: AppSession, _client?: AppSessionClient, deepLink?: DeepLink): Promise<void>
     {
         app.Services.getRequired(AppSessionService.Key).Initialize(this.client, session, this.page, this.page)
-        return app.Services.getRequired(LedgerShellService.Key).Start(this.client)
+        return app.Services.getRequired(LedgerShellService.Key).Start(this.client, session, deepLink)
     }
 
     public Mount(app: Application): void

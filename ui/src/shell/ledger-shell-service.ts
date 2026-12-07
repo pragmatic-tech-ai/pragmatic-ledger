@@ -1,9 +1,15 @@
 import { ObservableCollection, ServiceBase, ServiceKey, type IServiceProvider } from '@pragmatic-tech-ai/mural/runtime'
+import type { AppSession, DeepLink } from '@pragmatic-tech-ai/pragmatic-app-shell'
 import type { LedgerApiClient } from '../api/ledger-api-client.js'
+import { LedgerShellConfig } from '../boot/ledger-shell-config.js'
+import { ApprovalDetailPageViewModel } from '../sections/approvals/approval-detail-page-view-model.js'
 import { LedgerSection } from './ledger-section.js'
 import { LedgerSectionCatalog } from './ledger-section-catalog.js'
 import type { ILedgerPageHost } from './page-host.js'
 import type { PageViewModel } from './page-view-model.js'
+import { DocumentVisibility, type IPageVisibility } from './page-visibility.js'
+import { PendingApprovalsBadgeViewModel } from './pending-approvals-badge-view-model.js'
+import { IntervalPoll, type PollStart } from './poll.js'
 import { SectionItemViewModel } from './section-item-view-model.js'
 
 // The staff shell: the left navigation's sections and the content region's
@@ -12,6 +18,10 @@ import { SectionItemViewModel } from './section-item-view-model.js'
 // root page. The content region's ContentControl binds Current and renders it
 // through the sections' implicit DataTemplates. Registered at the app root;
 // the boot calls Start with the signed-in client before the shell mounts.
+// For a resolver (the staff role, who may approve agent requests) it also
+// runs the header's pending agent-approval badge and opens an approval link
+// (`?approval=<id>`) on that approval's detail; a session without the role
+// gets neither. Disposing the shell (the app discarded) stops the badge.
 export class LedgerShellService extends ServiceBase implements ILedgerPageHost
 {
     public static readonly Key = new ServiceKey<LedgerShellService>('LedgerShellService')
@@ -21,11 +31,13 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
 
     private readonly sections = new ObservableCollection<SectionItemViewModel>()
     private readonly pages: PageViewModel[] = []
+    private readonly badge: PendingApprovalsBadgeViewModel
     private client: LedgerApiClient | undefined
 
-    public constructor(provider: IServiceProvider)
+    public constructor(provider: IServiceProvider, poll: PollStart = IntervalPoll.Every(PendingApprovalsBadgeViewModel.PollIntervalMs), visibility: IPageVisibility = new DocumentVisibility())
     {
         super(provider)
+        this.badge = new PendingApprovalsBadgeViewModel(() => { void this.Select(LedgerSection.Approvals) }, poll, visibility)
         for (const section of LedgerSectionCatalog.Order)
         {
             this.sections.Add(new SectionItemViewModel(section, LedgerSectionCatalog.Label(section), item => this.Select(item.Section)))
@@ -58,11 +70,30 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
         return this.client
     }
 
-    // Binds the signed-in client and opens the first section; resolves once its page has loaded.
-    public Start(client: LedgerApiClient): Promise<void>
+    // The header's pending agent-approval badge; it stays hidden unless a resolver's shell started it.
+    public get PendingApprovals(): PendingApprovalsBadgeViewModel
+    {
+        return this.badge
+    }
+
+    // Binds the signed-in client and opens the first section, resolving once its page has loaded. A resolver's
+    // session starts the badge, and its approval link (`deepLink`) opens that approval's detail over the Approvals
+    // list instead; without the role the link is ignored.
+    public async Start(client: LedgerApiClient, session?: AppSession, deepLink?: DeepLink): Promise<void>
     {
         this.client = client
-        return this.Select(LedgerSection.Clients)
+        const resolver = session?.HasAppRole(LedgerShellConfig.ResolverRole) === true
+        if (resolver)
+        {
+            void this.badge.Start(client)
+        }
+        if (resolver && deepLink !== undefined)
+        {
+            await this.Select(LedgerSection.Approvals)
+            this.Present(ApprovalDetailPageViewModel.ForId(this, deepLink.ApprovalId))
+            return
+        }
+        await this.Select(LedgerSection.Clients)
     }
 
     // Makes `section` active with a fresh root page; resolves once it has loaded.
@@ -93,8 +124,8 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
         void page.Refresh()
     }
 
-    // Returns to the previous page and reloads it (the detail may have changed it).
-    public Back(): void
+    // Returns to the previous page and reloads it (the detail may have changed it), handing it `notice` when given.
+    public Back(notice?: string): void
     {
         if (this.pages.length < 2)
         {
@@ -103,7 +134,21 @@ export class LedgerShellService extends ServiceBase implements ILedgerPageHost
         const old = this.pages.pop()
         old?.Deactivate()
         const current = this.Current
+        if (notice !== undefined)
+        {
+            current?.ShowNotice(notice)
+        }
         this.RaisePropertyChanged(LedgerShellService.CurrentProperty, old, current)
         void current?.Refresh()
+    }
+
+    public override dispose(): void
+    {
+        this.badge.Stop()
+        for (const page of this.pages)
+        {
+            page.Deactivate()
+        }
+        super.dispose()
     }
 }
