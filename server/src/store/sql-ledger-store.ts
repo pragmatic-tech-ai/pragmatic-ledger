@@ -1,6 +1,6 @@
 import { SqlMigrationRunner } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
 import type { ISqlSession, SqlRow } from '@pragmatic-tech-ai/todl'
-import { CentralLoginSubject, ClientKinds, EntitlementLimits, EntitlementState } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { CentralLoginSubject, ClientKinds, EntitlementLimits, EntitlementScope, EntitlementState } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import type { ClientKind } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { LedgerMigrations } from './ledger-migrations.js'
@@ -8,6 +8,8 @@ import { ClientRecord, CustomerAdminRecord, PendingAdminRecord, PersonRecord } f
 import { PlanRecord } from '../domain/plan-record.js'
 import { SubscriptionRecord } from '../domain/subscription-record.js'
 import { EntitlementRecord, GrantRecord, HoldRecord } from '../domain/entitlement-record.js'
+import { TenantRecord } from '../domain/tenant-records.js'
+import { ClientCapRecord, ClientEntitlementRecord, ClientHoldRecord } from '../domain/client-scope-records.js'
 import { CampaignRecord, InvitationCodeRecord } from '../domain/campaign-records.js'
 import { PaymentReferenceKind, PaymentReferenceRecord } from '../domain/payment-reference.js'
 import { OutboxState, StatementOutboxEntry } from '../domain/statement-outbox-entry.js'
@@ -51,26 +53,39 @@ export class SqlLedgerStore
         Plan: 'SELECT * FROM ledger_plans WHERE plan_id = $1',
         Plans: 'SELECT * FROM ledger_plans ORDER BY plan_id',
         PlanByPrice: 'SELECT * FROM ledger_plans WHERE paddle_price_id = $1 ORDER BY plan_id',
-        UpsertSubscription: 'INSERT INTO ledger_subscriptions (client_id, plan_id, state, paddle_subscription_id, paddle_customer_id, paddle_transaction_id, current_period_end, cancels_at, last_event_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (client_id) DO UPDATE SET plan_id = EXCLUDED.plan_id, state = EXCLUDED.state, paddle_subscription_id = EXCLUDED.paddle_subscription_id, paddle_customer_id = EXCLUDED.paddle_customer_id, paddle_transaction_id = EXCLUDED.paddle_transaction_id, current_period_end = EXCLUDED.current_period_end, cancels_at = EXCLUDED.cancels_at, last_event_at = EXCLUDED.last_event_at, updated_at = EXCLUDED.updated_at',
-        Subscription: 'SELECT * FROM ledger_subscriptions WHERE client_id = $1',
+        InsertTenant: 'INSERT INTO ledger_tenants (tenant_id, client_id, name, created_at) VALUES ($1, $2, $3, $4)',
+        Tenant: 'SELECT * FROM ledger_tenants WHERE tenant_id = $1',
+        TenantsOf: 'SELECT * FROM ledger_tenants WHERE client_id = $1 ORDER BY created_at, tenant_id',
+        UpsertSubscription: 'INSERT INTO ledger_subscriptions (tenant_id, client_id, plan_id, state, paddle_subscription_id, paddle_customer_id, paddle_transaction_id, current_period_end, cancels_at, last_event_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (tenant_id) DO UPDATE SET client_id = EXCLUDED.client_id, plan_id = EXCLUDED.plan_id, state = EXCLUDED.state, paddle_subscription_id = EXCLUDED.paddle_subscription_id, paddle_customer_id = EXCLUDED.paddle_customer_id, paddle_transaction_id = EXCLUDED.paddle_transaction_id, current_period_end = EXCLUDED.current_period_end, cancels_at = EXCLUDED.cancels_at, last_event_at = EXCLUDED.last_event_at, updated_at = EXCLUDED.updated_at',
+        Subscription: 'SELECT * FROM ledger_subscriptions WHERE tenant_id = $1',
+        SubscriptionsOfClient: 'SELECT * FROM ledger_subscriptions WHERE client_id = $1 ORDER BY tenant_id',
         SubscriptionByPaddleId: 'SELECT * FROM ledger_subscriptions WHERE paddle_subscription_id = $1',
         SubscriptionByTransaction: 'SELECT * FROM ledger_subscriptions WHERE paddle_transaction_id = $1',
-        UpsertGrant: 'INSERT INTO ledger_grants (client_id, plan_id, granted_at) VALUES ($1, $2, $3) ON CONFLICT (client_id) DO UPDATE SET plan_id = EXCLUDED.plan_id, granted_at = EXCLUDED.granted_at',
-        Grant: 'SELECT * FROM ledger_grants WHERE client_id = $1',
-        UpsertHold: 'INSERT INTO ledger_holds (client_id, reason, held_at) VALUES ($1, $2, $3) ON CONFLICT (client_id) DO UPDATE SET reason = EXCLUDED.reason, held_at = EXCLUDED.held_at',
-        Hold: 'SELECT * FROM ledger_holds WHERE client_id = $1',
-        DeleteHold: 'DELETE FROM ledger_holds WHERE client_id = $1',
-        GrantClientsOnPlan: 'SELECT client_id FROM ledger_grants WHERE plan_id = $1',
-        SubscriptionClientsOnPlan: 'SELECT client_id FROM ledger_subscriptions WHERE plan_id = $1',
-        UpsertEntitlement: 'INSERT INTO ledger_entitlements (client_id, plan_id, state, limits, version, content_key, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (client_id) DO UPDATE SET plan_id = EXCLUDED.plan_id, state = EXCLUDED.state, limits = EXCLUDED.limits, version = EXCLUDED.version, content_key = EXCLUDED.content_key, updated_at = EXCLUDED.updated_at',
-        Entitlement: 'SELECT * FROM ledger_entitlements WHERE client_id = $1',
-        Entitlements: 'SELECT * FROM ledger_entitlements ORDER BY client_id',
-        InsertStatement: 'INSERT INTO ledger_statement_outbox (client_id, version, statement, state, created_at, delivered_at, attempts, last_error) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-        StatementsOf: 'SELECT * FROM ledger_statement_outbox WHERE client_id = $1 ORDER BY version DESC',
-        PendingStatements: 'SELECT * FROM ledger_statement_outbox WHERE state = $1 ORDER BY client_id, version',
-        SupersedeBefore: 'UPDATE ledger_statement_outbox SET state = $1 WHERE client_id = $2 AND version < $3 AND state = $4',
-        RecordAttempt: 'UPDATE ledger_statement_outbox SET attempts = attempts + 1, last_error = $3 WHERE client_id = $1 AND version = $2',
-        MarkDelivered: 'UPDATE ledger_statement_outbox SET state = $3, delivered_at = $4, attempts = attempts + 1 WHERE client_id = $1 AND version = $2',
+        UpsertGrant: 'INSERT INTO ledger_grants (tenant_id, client_id, plan_id, granted_at) VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id) DO UPDATE SET client_id = EXCLUDED.client_id, plan_id = EXCLUDED.plan_id, granted_at = EXCLUDED.granted_at',
+        Grant: 'SELECT * FROM ledger_grants WHERE tenant_id = $1',
+        UpsertHold: 'INSERT INTO ledger_holds (tenant_id, client_id, reason, held_at) VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id) DO UPDATE SET client_id = EXCLUDED.client_id, reason = EXCLUDED.reason, held_at = EXCLUDED.held_at',
+        Hold: 'SELECT * FROM ledger_holds WHERE tenant_id = $1',
+        DeleteHold: 'DELETE FROM ledger_holds WHERE tenant_id = $1',
+        GrantTenantsOnPlan: 'SELECT tenant_id FROM ledger_grants WHERE plan_id = $1',
+        SubscriptionTenantsOnPlan: 'SELECT tenant_id FROM ledger_subscriptions WHERE plan_id = $1',
+        UpsertEntitlement: 'INSERT INTO ledger_entitlements (tenant_id, client_id, plan_id, state, limits, version, content_key, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (tenant_id) DO UPDATE SET client_id = EXCLUDED.client_id, plan_id = EXCLUDED.plan_id, state = EXCLUDED.state, limits = EXCLUDED.limits, version = EXCLUDED.version, content_key = EXCLUDED.content_key, updated_at = EXCLUDED.updated_at',
+        Entitlement: 'SELECT * FROM ledger_entitlements WHERE tenant_id = $1',
+        Entitlements: 'SELECT * FROM ledger_entitlements ORDER BY tenant_id',
+        UpsertClientCap: 'INSERT INTO ledger_client_caps (client_id, tenants, updated_at) VALUES ($1, $2, $3) ON CONFLICT (client_id) DO UPDATE SET tenants = EXCLUDED.tenants, updated_at = EXCLUDED.updated_at',
+        ClientCap: 'SELECT * FROM ledger_client_caps WHERE client_id = $1',
+        ClientCaps: 'SELECT client_id FROM ledger_client_caps',
+        UpsertClientHold: 'INSERT INTO ledger_client_holds (client_id, reason, held_at) VALUES ($1, $2, $3) ON CONFLICT (client_id) DO UPDATE SET reason = EXCLUDED.reason, held_at = EXCLUDED.held_at',
+        ClientHold: 'SELECT * FROM ledger_client_holds WHERE client_id = $1',
+        DeleteClientHold: 'DELETE FROM ledger_client_holds WHERE client_id = $1',
+        UpsertClientEntitlement: 'INSERT INTO ledger_client_entitlements (client_id, state, limits, version, content_key, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (client_id) DO UPDATE SET state = EXCLUDED.state, limits = EXCLUDED.limits, version = EXCLUDED.version, content_key = EXCLUDED.content_key, updated_at = EXCLUDED.updated_at',
+        ClientEntitlement: 'SELECT * FROM ledger_client_entitlements WHERE client_id = $1',
+        ClientEntitlements: 'SELECT * FROM ledger_client_entitlements ORDER BY client_id',
+        InsertStatement: 'INSERT INTO ledger_statement_outbox (scope, scope_id, version, statement, state, created_at, delivered_at, attempts, last_error) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        StatementsOf: 'SELECT * FROM ledger_statement_outbox WHERE scope = $1 AND scope_id = $2 ORDER BY version DESC',
+        PendingStatements: 'SELECT * FROM ledger_statement_outbox WHERE state = $1 ORDER BY scope, scope_id, version',
+        SupersedeBefore: 'UPDATE ledger_statement_outbox SET state = $1 WHERE scope = $2 AND scope_id = $3 AND version < $4 AND state = $5',
+        RecordAttempt: 'UPDATE ledger_statement_outbox SET attempts = attempts + 1, last_error = $4 WHERE scope = $1 AND scope_id = $2 AND version = $3',
+        MarkDelivered: 'UPDATE ledger_statement_outbox SET state = $4, delivered_at = $5, attempts = attempts + 1 WHERE scope = $1 AND scope_id = $2 AND version = $3',
         InsertCampaign: 'INSERT INTO ledger_campaigns (campaign_id, name, created_at) VALUES ($1, $2, $3)',
         Campaign: 'SELECT * FROM ledger_campaigns WHERE campaign_id = $1',
         Campaigns: 'SELECT * FROM ledger_campaigns ORDER BY created_at DESC, campaign_id',
@@ -85,8 +100,9 @@ export class SqlLedgerStore
     } as const
 
     private static readonly Column = {
-        ClientId: 'client_id', Kind: 'kind', Name: 'name', CampaignId: 'campaign_id', InvitationCode: 'invitation_code', CreatedAt: 'created_at',
+        ClientId: 'client_id', TenantId: 'tenant_id', Kind: 'kind', Name: 'name', CampaignId: 'campaign_id', InvitationCode: 'invitation_code', CreatedAt: 'created_at',
         Issuer: 'issuer', Subject: 'subject', Email: 'email', AddedAt: 'added_at', PersonId: 'person_id', Role: 'role',
+        Tenants: 'tenants', Scope: 'scope', ScopeId: 'scope_id',
         PlanId: 'plan_id', Description: 'description', Limits: 'limits', PaddlePriceId: 'paddle_price_id', Offered: 'offered', UpdatedAt: 'updated_at',
         State: 'state', PaddleSubscriptionId: 'paddle_subscription_id', PaddleCustomerId: 'paddle_customer_id', PaddleTransactionId: 'paddle_transaction_id',
         CurrentPeriodEnd: 'current_period_end', CancelsAt: 'cancels_at', LastEventAt: 'last_event_at', GrantedAt: 'granted_at', Reason: 'reason', HeldAt: 'held_at',
@@ -97,6 +113,7 @@ export class SqlLedgerStore
     private static readonly NoTransactionsMessage = 'the ledger store needs a session with transactions'
     private static readonly SubscriptionStates: readonly SubscriptionState[] = Object.values(SubscriptionState)
     private static readonly EntitlementStates: readonly EntitlementState[] = Object.values(EntitlementState)
+    private static readonly Scopes: readonly EntitlementScope[] = Object.values(EntitlementScope)
 
     private constructor(private readonly session: ISqlSession)
     {
@@ -235,16 +252,40 @@ export class SqlLedgerStore
         return this.One(SqlLedgerStore.Sql.PlanByPrice, [paddlePriceId], row => SqlLedgerStore.PlanOf(row))
     }
 
-    // --- subscriptions, grants, holds, entitlements
+    // --- tenants
+
+    public async InsertTenant(tenant: TenantRecord): Promise<void>
+    {
+        await this.session.Execute(SqlLedgerStore.Sql.InsertTenant, [tenant.TenantId, tenant.ClientId, tenant.Name, tenant.CreatedAt])
+    }
+
+    public async Tenant(tenantId: string): Promise<TenantRecord | null>
+    {
+        return this.One(SqlLedgerStore.Sql.Tenant, [tenantId], row => SqlLedgerStore.TenantOf(row))
+    }
+
+    /** The client's tenants, oldest first (the first is its primary tenant). */
+    public async TenantsOf(clientId: string): Promise<readonly TenantRecord[]>
+    {
+        return this.Many(SqlLedgerStore.Sql.TenantsOf, [clientId], row => SqlLedgerStore.TenantOf(row))
+    }
+
+    // --- subscriptions, grants, holds, entitlements (keyed by tenant)
 
     public async UpsertSubscription(s: SubscriptionRecord): Promise<void>
     {
-        await this.session.Execute(SqlLedgerStore.Sql.UpsertSubscription, [s.ClientId, s.PlanId, s.State, s.PaddleSubscriptionId, s.PaddleCustomerId, s.PaddleTransactionId, s.CurrentPeriodEnd, s.CancelsAt, s.LastEventAt, s.UpdatedAt])
+        await this.session.Execute(SqlLedgerStore.Sql.UpsertSubscription, [s.TenantId, s.ClientId, s.PlanId, s.State, s.PaddleSubscriptionId, s.PaddleCustomerId, s.PaddleTransactionId, s.CurrentPeriodEnd, s.CancelsAt, s.LastEventAt, s.UpdatedAt])
     }
 
-    public async Subscription(clientId: string): Promise<SubscriptionRecord | null>
+    public async Subscription(tenantId: string): Promise<SubscriptionRecord | null>
     {
-        return this.One(SqlLedgerStore.Sql.Subscription, [clientId], row => SqlLedgerStore.SubscriptionOf(row))
+        return this.One(SqlLedgerStore.Sql.Subscription, [tenantId], row => SqlLedgerStore.SubscriptionOf(row))
+    }
+
+    /** A client's subscriptions, one per tenant. */
+    public async SubscriptionsOfClient(clientId: string): Promise<readonly SubscriptionRecord[]>
+    {
+        return this.Many(SqlLedgerStore.Sql.SubscriptionsOfClient, [clientId], row => SqlLedgerStore.SubscriptionOf(row))
     }
 
     public async SubscriptionByPaddleId(paddleSubscriptionId: string): Promise<SubscriptionRecord | null>
@@ -259,53 +300,103 @@ export class SqlLedgerStore
 
     public async UpsertGrant(grant: GrantRecord): Promise<void>
     {
-        await this.session.Execute(SqlLedgerStore.Sql.UpsertGrant, [grant.ClientId, grant.PlanId, grant.GrantedAt])
+        await this.session.Execute(SqlLedgerStore.Sql.UpsertGrant, [grant.TenantId, grant.ClientId, grant.PlanId, grant.GrantedAt])
     }
 
-    public async Grant(clientId: string): Promise<GrantRecord | null>
+    public async Grant(tenantId: string): Promise<GrantRecord | null>
     {
         const C = SqlLedgerStore.Column
-        return this.One(SqlLedgerStore.Sql.Grant, [clientId], row => new GrantRecord(SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Text(row, C.PlanId), SqlLedgerStore.Time(row, C.GrantedAt)))
+        return this.One(SqlLedgerStore.Sql.Grant, [tenantId], row => new GrantRecord(SqlLedgerStore.Text(row, C.TenantId), SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Text(row, C.PlanId), SqlLedgerStore.Time(row, C.GrantedAt)))
     }
 
     public async UpsertHold(hold: HoldRecord): Promise<void>
     {
-        await this.session.Execute(SqlLedgerStore.Sql.UpsertHold, [hold.ClientId, hold.Reason, hold.HeldAt])
+        await this.session.Execute(SqlLedgerStore.Sql.UpsertHold, [hold.TenantId, hold.ClientId, hold.Reason, hold.HeldAt])
     }
 
-    public async Hold(clientId: string): Promise<HoldRecord | null>
+    public async Hold(tenantId: string): Promise<HoldRecord | null>
     {
         const C = SqlLedgerStore.Column
-        return this.One(SqlLedgerStore.Sql.Hold, [clientId], row => new HoldRecord(SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Text(row, C.Reason), SqlLedgerStore.Time(row, C.HeldAt)))
+        return this.One(SqlLedgerStore.Sql.Hold, [tenantId], row => new HoldRecord(SqlLedgerStore.Text(row, C.TenantId), SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Text(row, C.Reason), SqlLedgerStore.Time(row, C.HeldAt)))
     }
 
-    public async DeleteHold(clientId: string): Promise<boolean>
+    public async DeleteHold(tenantId: string): Promise<boolean>
     {
-        return (await this.session.Execute(SqlLedgerStore.Sql.DeleteHold, [clientId])) > 0
+        return (await this.session.Execute(SqlLedgerStore.Sql.DeleteHold, [tenantId])) > 0
     }
 
-    /** The clients whose grant or subscription is on `planId`. */
-    public async ClientsOnPlan(planId: string): Promise<readonly string[]>
+    /** The tenants whose grant or subscription is on `planId` (restated when the plan's limits change). */
+    public async TenantsOnPlan(planId: string): Promise<readonly string[]>
     {
-        const id = (row: SqlRow): string => SqlLedgerStore.Text(row, SqlLedgerStore.Column.ClientId)
-        const granted = await this.Many(SqlLedgerStore.Sql.GrantClientsOnPlan, [planId], id)
-        const subscribed = await this.Many(SqlLedgerStore.Sql.SubscriptionClientsOnPlan, [planId], id)
+        const id = (row: SqlRow): string => SqlLedgerStore.Text(row, SqlLedgerStore.Column.TenantId)
+        const granted = await this.Many(SqlLedgerStore.Sql.GrantTenantsOnPlan, [planId], id)
+        const subscribed = await this.Many(SqlLedgerStore.Sql.SubscriptionTenantsOnPlan, [planId], id)
         return [...new Set([...granted, ...subscribed])].sort()
     }
 
     public async UpsertEntitlement(e: EntitlementRecord): Promise<void>
     {
-        await this.session.Execute(SqlLedgerStore.Sql.UpsertEntitlement, [e.ClientId, e.PlanId, e.State, JSON.stringify(e.Limits.ToJson()), e.Version, e.ContentKey, e.UpdatedAt])
+        await this.session.Execute(SqlLedgerStore.Sql.UpsertEntitlement, [e.TenantId, e.ClientId, e.PlanId, e.State, JSON.stringify(e.Limits.ToJson()), e.Version, e.ContentKey, e.UpdatedAt])
     }
 
-    public async Entitlement(clientId: string): Promise<EntitlementRecord | null>
+    public async Entitlement(tenantId: string): Promise<EntitlementRecord | null>
     {
-        return this.One(SqlLedgerStore.Sql.Entitlement, [clientId], row => SqlLedgerStore.EntitlementOf(row))
+        return this.One(SqlLedgerStore.Sql.Entitlement, [tenantId], row => SqlLedgerStore.EntitlementOf(row))
     }
 
     public async Entitlements(): Promise<readonly EntitlementRecord[]>
     {
         return this.Many(SqlLedgerStore.Sql.Entitlements, [], row => SqlLedgerStore.EntitlementOf(row))
+    }
+
+    // --- client scope: tenant cap (D2), account-wide hold (D4), last-stated client entitlement
+
+    public async UpsertClientCap(cap: ClientCapRecord): Promise<void>
+    {
+        await this.session.Execute(SqlLedgerStore.Sql.UpsertClientCap, [cap.ClientId, cap.Tenants, cap.UpdatedAt])
+    }
+
+    public async ClientCap(clientId: string): Promise<ClientCapRecord | null>
+    {
+        const C = SqlLedgerStore.Column
+        return this.One(SqlLedgerStore.Sql.ClientCap, [clientId], row => new ClientCapRecord(SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Int(row, C.Tenants), SqlLedgerStore.Time(row, C.UpdatedAt)))
+    }
+
+    /** The clients that already carry a cap row (for the idempotent cap backfill). */
+    public async ClientsWithCap(): Promise<readonly string[]>
+    {
+        return this.Many(SqlLedgerStore.Sql.ClientCaps, [], row => SqlLedgerStore.Text(row, SqlLedgerStore.Column.ClientId))
+    }
+
+    public async UpsertClientHold(hold: ClientHoldRecord): Promise<void>
+    {
+        await this.session.Execute(SqlLedgerStore.Sql.UpsertClientHold, [hold.ClientId, hold.Reason, hold.HeldAt])
+    }
+
+    public async ClientHold(clientId: string): Promise<ClientHoldRecord | null>
+    {
+        const C = SqlLedgerStore.Column
+        return this.One(SqlLedgerStore.Sql.ClientHold, [clientId], row => new ClientHoldRecord(SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Text(row, C.Reason), SqlLedgerStore.Time(row, C.HeldAt)))
+    }
+
+    public async DeleteClientHold(clientId: string): Promise<boolean>
+    {
+        return (await this.session.Execute(SqlLedgerStore.Sql.DeleteClientHold, [clientId])) > 0
+    }
+
+    public async UpsertClientEntitlement(e: ClientEntitlementRecord): Promise<void>
+    {
+        await this.session.Execute(SqlLedgerStore.Sql.UpsertClientEntitlement, [e.ClientId, e.State, JSON.stringify(e.Limits.ToJson()), e.Version, e.ContentKey, e.UpdatedAt])
+    }
+
+    public async ClientEntitlement(clientId: string): Promise<ClientEntitlementRecord | null>
+    {
+        return this.One(SqlLedgerStore.Sql.ClientEntitlement, [clientId], row => SqlLedgerStore.ClientEntitlementOf(row))
+    }
+
+    public async ClientEntitlements(): Promise<readonly ClientEntitlementRecord[]>
+    {
+        return this.Many(SqlLedgerStore.Sql.ClientEntitlements, [], row => SqlLedgerStore.ClientEntitlementOf(row))
     }
 
     // --- statement outbox
@@ -455,10 +546,17 @@ export class SqlLedgerStore
             SqlLedgerStore.Time(row, C.UpdatedAt))
     }
 
+    private static TenantOf(row: SqlRow): TenantRecord
+    {
+        const C = SqlLedgerStore.Column
+        return new TenantRecord(SqlLedgerStore.Text(row, C.TenantId), SqlLedgerStore.Text(row, C.ClientId), SqlLedgerStore.Text(row, C.Name), SqlLedgerStore.Time(row, C.CreatedAt))
+    }
+
     private static SubscriptionOf(row: SqlRow): SubscriptionRecord
     {
         const C = SqlLedgerStore.Column
         return new SubscriptionRecord(
+            SqlLedgerStore.Text(row, C.TenantId),
             SqlLedgerStore.Text(row, C.ClientId),
             SqlLedgerStore.Text(row, C.PlanId),
             SqlLedgerStore.Enum(row, C.State, SqlLedgerStore.SubscriptionStates),
@@ -475,8 +573,21 @@ export class SqlLedgerStore
     {
         const C = SqlLedgerStore.Column
         return new EntitlementRecord(
+            SqlLedgerStore.Text(row, C.TenantId),
             SqlLedgerStore.Text(row, C.ClientId),
             SqlLedgerStore.Text(row, C.PlanId),
+            SqlLedgerStore.Enum(row, C.State, SqlLedgerStore.EntitlementStates),
+            SqlLedgerStore.LimitsOf(row),
+            SqlLedgerStore.Int(row, C.Version),
+            SqlLedgerStore.Text(row, C.ContentKey),
+            SqlLedgerStore.Time(row, C.UpdatedAt))
+    }
+
+    private static ClientEntitlementOf(row: SqlRow): ClientEntitlementRecord
+    {
+        const C = SqlLedgerStore.Column
+        return new ClientEntitlementRecord(
+            SqlLedgerStore.Text(row, C.ClientId),
             SqlLedgerStore.Enum(row, C.State, SqlLedgerStore.EntitlementStates),
             SqlLedgerStore.LimitsOf(row),
             SqlLedgerStore.Int(row, C.Version),
@@ -488,7 +599,8 @@ export class SqlLedgerStore
     {
         const C = SqlLedgerStore.Column
         return new StatementOutboxEntry(
-            SqlLedgerStore.Text(row, C.ClientId),
+            SqlLedgerStore.Enum(row, C.Scope, SqlLedgerStore.Scopes),
+            SqlLedgerStore.Text(row, C.ScopeId),
             SqlLedgerStore.Int(row, C.Version),
             SqlLedgerStore.Text(row, C.Statement),
             SqlLedgerStore.Enum(row, C.State, StatementOutboxEntry.States),
