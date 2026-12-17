@@ -403,13 +403,13 @@ export class SqlLedgerStore
 
     public async InsertStatement(entry: StatementOutboxEntry): Promise<void>
     {
-        await this.session.Execute(SqlLedgerStore.Sql.InsertStatement, [entry.ClientId, entry.Version, entry.StatementJson, entry.State, entry.CreatedAt, entry.DeliveredAt, entry.Attempts, entry.LastError])
+        await this.session.Execute(SqlLedgerStore.Sql.InsertStatement, [entry.Scope, entry.ScopeId, entry.Version, entry.StatementJson, entry.State, entry.CreatedAt, entry.DeliveredAt, entry.Attempts, entry.LastError])
     }
 
-    /** A client's statements, newest first. */
-    public async StatementsOf(clientId: string): Promise<readonly StatementOutboxEntry[]>
+    /** One subject's statements (a scope and its id: a client or a tenant), newest first. */
+    public async StatementsOf(scope: EntitlementScope, scopeId: string): Promise<readonly StatementOutboxEntry[]>
     {
-        return this.Many(SqlLedgerStore.Sql.StatementsOf, [clientId], row => SqlLedgerStore.StatementOf(row))
+        return this.Many(SqlLedgerStore.Sql.StatementsOf, [scope, scopeId], row => SqlLedgerStore.StatementOf(row))
     }
 
     public async PendingStatements(): Promise<readonly StatementOutboxEntry[]>
@@ -417,20 +417,20 @@ export class SqlLedgerStore
         return this.Many(SqlLedgerStore.Sql.PendingStatements, [OutboxState.Pending], row => SqlLedgerStore.StatementOf(row))
     }
 
-    /** Marks the client's pending statements older than `version` superseded; answers how many. */
-    public async SupersedeBefore(clientId: string, version: number): Promise<number>
+    /** Marks a subject's pending statements older than `version` superseded; answers how many. */
+    public async SupersedeBefore(scope: EntitlementScope, scopeId: string, version: number): Promise<number>
     {
-        return this.session.Execute(SqlLedgerStore.Sql.SupersedeBefore, [OutboxState.Superseded, clientId, version, OutboxState.Pending])
+        return this.session.Execute(SqlLedgerStore.Sql.SupersedeBefore, [OutboxState.Superseded, scope, scopeId, version, OutboxState.Pending])
     }
 
-    public async RecordAttempt(clientId: string, version: number, error: string): Promise<void>
+    public async RecordAttempt(scope: EntitlementScope, scopeId: string, version: number, error: string): Promise<void>
     {
-        await this.session.Execute(SqlLedgerStore.Sql.RecordAttempt, [clientId, version, error])
+        await this.session.Execute(SqlLedgerStore.Sql.RecordAttempt, [scope, scopeId, version, error])
     }
 
-    public async MarkDelivered(clientId: string, version: number, at: Date): Promise<void>
+    public async MarkDelivered(scope: EntitlementScope, scopeId: string, version: number, at: Date): Promise<void>
     {
-        await this.session.Execute(SqlLedgerStore.Sql.MarkDelivered, [clientId, version, OutboxState.Delivered, at])
+        await this.session.Execute(SqlLedgerStore.Sql.MarkDelivered, [scope, scopeId, version, OutboxState.Delivered, at])
     }
 
     // --- campaigns and codes
