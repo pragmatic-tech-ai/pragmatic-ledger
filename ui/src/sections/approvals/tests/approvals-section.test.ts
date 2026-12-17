@@ -79,6 +79,37 @@ describe('ApprovalsPageViewModel', () =>
         assert.equal(page.CommandErrorText, '')
     })
 
+    it('a row button approves with no explicit parameter (the row binds itself)', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Ok('GET', '/api/automation/approvals', { approvals: [ApprovalSample.Of('a', 'pending')] })
+        fx.Server.Ok('POST', '/api/automation/approvals/a/approve', {})
+        const page = fx.Page()
+        await page.Refresh()
+        page.Rows.Get(0)!.ApproveCommand.Execute()
+        await Tick.Settle()
+        assert.ok(fx.Server.Requests.some(r => r.Method === 'POST' && r.Path === '/api/automation/approvals/a/approve'), 'the row Approve button sent the approve without an explicit parameter')
+    })
+
+    it('a row button opens the detail and refuses with no explicit parameter (the row binds itself)', async () =>
+    {
+        const fx = new Fixture()
+        fx.Server.Ok('GET', '/api/automation/approvals', { approvals: [ApprovalSample.Of('a', 'pending')] })
+        fx.Server.Ok('GET', '/api/automation/approvals/a', ApprovalSample.Of('a', 'pending'))
+        fx.Server.Ok('POST', '/api/automation/approvals/a/refuse', {})
+        const page = fx.Page()
+        await page.Refresh()
+        const row = page.Rows.Get(0)!
+        row.OpenCommand.Execute()
+        await Tick.Settle()
+        assert.ok(fx.Host.Presented[0] instanceof ApprovalDetailPageViewModel, 'the row Open button presented the detail')
+        row.RefuseReason = 'no thanks'
+        row.RefuseCommand.Execute()
+        await Tick.Settle()
+        const refuse = fx.Server.Requests.find(r => r.Path.endsWith('/refuse'))
+        assert.deepEqual(refuse?.Body, { reason: 'no thanks' }, 'the row Refuse button sent the trimmed reason without an explicit parameter')
+    })
+
     it('blocks Refuse on an empty or 501-character reason, and sends the trimmed reason otherwise', async () =>
     {
         const fx = new Fixture()
