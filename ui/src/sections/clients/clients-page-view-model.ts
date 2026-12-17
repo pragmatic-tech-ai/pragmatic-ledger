@@ -33,17 +33,19 @@ export class ClientRowViewModel extends Observable
         return LedgerLabels.Kind(this.row.Kind)
     }
 
-    public get PlanLabel(): string
+    public get TenantCountText(): string
     {
-        return LedgerFormat.OrNone(this.row.PlanId)
+        return String(this.row.TenantCount)
     }
 
-    public get SubscriptionLabel(): string
+    // The client-wide tenants cap, or a dash when none is set.
+    public get CapLabel(): string
     {
-        return LedgerLabels.Subscription(this.row.SubscriptionState)
+        return this.row.Cap === null ? LedgerFormat.None : String(this.row.Cap)
     }
 
-    public get EntitlementLabel(): string
+    // The client account's state (active / suspended).
+    public get StateLabel(): string
     {
         return LedgerLabels.Entitlement(this.row.EntitlementState)
     }

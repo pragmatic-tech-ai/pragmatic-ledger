@@ -21,6 +21,9 @@ export class StaffApiPaths
     public static readonly Grant = StaffApiPaths.Client + '/grant'
     public static readonly Hold = StaffApiPaths.Client + '/hold'
     public static readonly Release = StaffApiPaths.Client + '/release'
+    public static readonly Tenant = StaffApiPaths.Client + '/tenants/:tenantId'
+    public static readonly TenantHold = StaffApiPaths.Tenant + '/hold'
+    public static readonly TenantRelease = StaffApiPaths.Tenant + '/release'
     public static readonly People = StaffApiPaths.Base + 'people'
     public static readonly Plans = StaffApiPaths.Base + 'plans'
     public static readonly Entitlements = StaffApiPaths.Base + 'entitlements'
@@ -47,6 +50,8 @@ export class StaffApiRoutes
     private static readonly ActionClientCreate = 'ledger.client.create'
     private static readonly ActionClientHold = 'ledger.client.hold'
     private static readonly ActionClientRelease = 'ledger.client.release'
+    private static readonly ActionTenantHold = 'ledger.tenant.hold'
+    private static readonly ActionTenantRelease = 'ledger.tenant.release'
     private static readonly ActionAdminAdd = 'ledger.admin.add'
     private static readonly ActionAdminInvite = 'ledger.admin.invite'
     private static readonly ActionAdminBindSubject = 'ledger.admin.bind-subject'
@@ -60,6 +65,7 @@ export class StaffApiRoutes
     private static readonly ActionCampaignAddCode = 'ledger.campaign.add-code'
     private static readonly StatusOk = 200
     private static readonly ClientIdParam = 'clientId'
+    private static readonly TenantIdParam = 'tenantId'
     private static readonly PersonIdParam = 'personId'
     private static readonly CampaignIdParam = 'campaignId'
     private static readonly MaxEmail = 254
@@ -143,6 +149,17 @@ export class StaffApiRoutes
             {
                 JsonFields.Of(body).OnlyKnown([])
                 await this.ledger.Release(clientId)
+            }),
+            this.ClientPost(P.TenantHold, StaffApiRoutes.ActionTenantHold, AutomationCeiling.Supervised, async (_clientId, body, ctx) =>
+            {
+                // A hold on one tenant of the client (the route path), suspending that tenant alone.
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Reason])
+                await this.ledger.HoldTenant(ctx.Param(StaffApiRoutes.TenantIdParam), fields.String(StaffApiRoutes.F.Reason, { Max: StaffApiRoutes.MaxReason }))
+            }),
+            this.ClientPost(P.TenantRelease, StaffApiRoutes.ActionTenantRelease, AutomationCeiling.Supervised, async (_clientId, body, ctx) =>
+            {
+                JsonFields.Of(body).OnlyKnown([])
+                await this.ledger.ReleaseTenant(ctx.Param(StaffApiRoutes.TenantIdParam))
             }),
             this.Get(P.People, async () => ({ [StaffApiRoutes.F.People]: (await this.ledger.People()).map(p => StaffViews.Person(p)) })),
             this.Get(P.Plans, async () => ({ [StaffApiRoutes.F.Plans]: (await this.ledger.Plans()).map(p => StaffViews.Plan(p)) })),

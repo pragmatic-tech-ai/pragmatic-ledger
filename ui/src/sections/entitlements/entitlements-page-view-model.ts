@@ -27,6 +27,11 @@ export class EntitlementRowViewModel extends Observable
         return this.Row.ClientId
     }
 
+    public get TenantId(): string
+    {
+        return this.Row.TenantId
+    }
+
     public get PlanId(): string
     {
         return this.Row.PlanId

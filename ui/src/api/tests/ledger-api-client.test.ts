@@ -22,17 +22,19 @@ describe('LedgerApiClient', () =>
         const fx = new ApiFixture()
         fx.Server.Ok('GET', '/api/ledger/clients', {
             Clients: [
-                { ClientId: 'acme', Kind: 'organisation', Name: 'Acme', PlanId: 'team', SubscriptionState: 'active', EntitlementState: 'active', CreatedAt: '2026-11-01T00:00:00Z' },
-                { ClientId: 'jo', Kind: 'person', Name: 'Jo', CreatedAt: '2026-11-02T00:00:00Z' },
+                { ClientId: 'acme', Kind: 'organisation', Name: 'Acme', TenantCount: 2, Cap: 5, EntitlementState: 'active', CreatedAt: '2026-11-01T00:00:00Z' },
+                { ClientId: 'jo', Kind: 'person', Name: 'Jo', TenantCount: 0, CreatedAt: '2026-11-02T00:00:00Z' },
             ],
         })
         const rows = await fx.Client.ListClients()
         assert.equal(rows.length, 2)
         assert.equal(rows[0].Kind, ClientKind.Organisation)
-        assert.equal(rows[0].SubscriptionState, SubscriptionState.Active)
+        assert.equal(rows[0].TenantCount, 2)
+        assert.equal(rows[0].Cap, 5)
+        assert.equal(rows[0].EntitlementState, EntitlementState.Active)
         assert.equal(rows[1].Kind, ClientKind.Person)
-        assert.equal(rows[1].PlanId, null)
-        assert.equal(rows[1].SubscriptionState, null)
+        assert.equal(rows[1].TenantCount, 0)
+        assert.equal(rows[1].Cap, null)
         assert.equal(rows[1].EntitlementState, null)
         assert.equal(fx.Server.Requests[0].Method, 'GET')
     })
@@ -44,11 +46,17 @@ describe('LedgerApiClient', () =>
         const detail = await fx.Client.GetClient('acme')
         assert.equal(detail.Admins[0].Email, 'ann@acme.test')
         assert.equal(detail.People[0].PersonId, 'p1')
-        assert.equal(detail.Subscription?.State, SubscriptionState.PastDue)
-        assert.equal(detail.Subscription?.PaddleTransactionId, null)
-        assert.equal(detail.Entitlement?.State, EntitlementState.Active)
-        assert.deepEqual(detail.Entitlement?.Limits, { seats: 5, projects: 10 })
-        assert.equal(detail.Statements[0].Attempts, 1)
+        assert.equal(detail.Cap, 5)
+        assert.equal(detail.ClientEntitlement?.State, EntitlementState.Active)
+        assert.deepEqual(detail.ClientEntitlement?.Limits, { tenants: 5 })
+        assert.equal(detail.ClientStatements[0].Attempts, 1)
+        const tenant = detail.Tenants[0]
+        assert.equal(tenant.TenantId, 'acme-main')
+        assert.equal(tenant.Subscription?.State, SubscriptionState.PastDue)
+        assert.equal(tenant.Subscription?.PaddleTransactionId, null)
+        assert.equal(tenant.Entitlement?.State, EntitlementState.Active)
+        assert.deepEqual(tenant.Entitlement?.Limits, { hives: 5, 'verified-domains': 10 })
+        assert.equal(tenant.Statements[0].Attempts, 1)
         assert.equal(detail.PaymentReferences[0].Kind, PaymentReferenceKind.Customer)
     })
 
@@ -65,7 +73,7 @@ describe('LedgerApiClient', () =>
     {
         const fx = new ApiFixture()
         const detail = Samples.Detail()
-        for (const route of ['', '/admins', '/admins/remove', '/people', '/grant', '/hold', '/release'])
+        for (const route of ['', '/admins', '/admins/remove', '/people', '/grant', '/hold', '/release', '/tenants/t1/hold', '/tenants/t1/release'])
         {
             fx.Server.Ok('POST', '/api/ledger/clients' + (route === '' ? '' : '/acme' + route), detail)
         }
@@ -73,17 +81,21 @@ describe('LedgerApiClient', () =>
         await fx.Client.AddAdmin('acme', { Issuer: 'i', Subject: 's', Email: 'e@x' })
         await fx.Client.RemoveAdmin('acme', 'i', 's')
         await fx.Client.AddPerson('acme', { Name: 'n', Email: 'e@x', Role: 'r' })
-        await fx.Client.GrantPlan('acme', 'partner')
+        await fx.Client.GrantPlan('acme', 't1', 'partner')
         await fx.Client.Hold('acme', 'unpaid')
         await fx.Client.Release('acme')
+        await fx.Client.HoldTenant('acme', 't1', 'abuse')
+        await fx.Client.ReleaseTenant('acme', 't1')
         assert.deepEqual(fx.Server.Posts.map(p => [p.Path, p.Body]), [
             ['/api/ledger/clients', { Kind: 'person', Name: 'Jo' }],
             ['/api/ledger/clients/acme/admins', { Issuer: 'i', Subject: 's', Email: 'e@x' }],
             ['/api/ledger/clients/acme/admins/remove', { Issuer: 'i', Subject: 's' }],
             ['/api/ledger/clients/acme/people', { Name: 'n', Email: 'e@x', Role: 'r' }],
-            ['/api/ledger/clients/acme/grant', { PlanId: 'partner' }],
+            ['/api/ledger/clients/acme/grant', { TenantId: 't1', PlanId: 'partner' }],
             ['/api/ledger/clients/acme/hold', { Reason: 'unpaid' }],
             ['/api/ledger/clients/acme/release', {}],
+            ['/api/ledger/clients/acme/tenants/t1/hold', { Reason: 'abuse' }],
+            ['/api/ledger/clients/acme/tenants/t1/release', {}],
         ])
     })
 
@@ -93,7 +105,7 @@ describe('LedgerApiClient', () =>
         fx.Server
             .Ok('GET', '/api/ledger/people', { People: [{ PersonId: 'p1', ClientId: 'acme', ClientName: 'Acme', Name: 'Bob', Email: 'b@x', Role: 'billing' }] })
             .Ok('GET', '/api/ledger/plans', Samples.Plans())
-            .Ok('GET', '/api/ledger/entitlements', { Entitlements: [{ ClientId: 'acme', ClientName: 'Acme', PlanId: 'team', State: 'suspended', Version: 4, Delivered: false }] })
+            .Ok('GET', '/api/ledger/entitlements', { Entitlements: [{ TenantId: 'acme-main', ClientId: 'acme', ClientName: 'Acme', PlanId: 'team', State: 'suspended', Version: 4, Delivered: false }] })
             .Ok('GET', '/api/ledger/campaigns', { Campaigns: [{ CampaignId: 'launch', Name: 'Launch', CreatedAt: '2026-11-01T00:00:00Z', Codes: [{ Code: 'EARLY', MaxUses: null, Uses: 2, ExpiresAt: null }] }] })
             .Ok('GET', '/api/ledger/audit', { Entries: [{ At: '2026-11-01T00:00:00Z', Actor: 'ann', Action: 'hold', Target: 'acme', Status: 'ok', Note: null }] })
         assert.equal((await fx.Client.ListPeople())[0].ClientName, 'Acme')

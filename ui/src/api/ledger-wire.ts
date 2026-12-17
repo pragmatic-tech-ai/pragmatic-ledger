@@ -36,8 +36,10 @@ export interface ClientRow
     readonly ClientId: string
     readonly Kind: ClientKind
     readonly Name: string
-    readonly PlanId: string | null
-    readonly SubscriptionState: SubscriptionState | null
+    readonly TenantCount: number
+    // The client-wide tenants cap (D2), or null when none is set.
+    readonly Cap: number | null
+    // The client-scope entitlement state (account active/suspended), or null when the client has none yet.
     readonly EntitlementState: EntitlementState | null
     readonly CreatedAt: string
 }
@@ -85,6 +87,7 @@ export interface Subscription
 
 export type PlanLimits = Readonly<Record<string, number>>
 
+// A tenant's entitlement: its plan, its own state and hold, and whether a plan was granted by staff.
 export interface Entitlement
 {
     readonly PlanId: string
@@ -94,6 +97,16 @@ export interface Entitlement
     readonly Hold: boolean
     readonly HoldReason: string | null
     readonly Granted: boolean
+    readonly UpdatedAt: string
+}
+
+// The client-scope entitlement: the account's own state and its tenants-cap budget (no plan — a plan belongs to each
+// tenant, not the client).
+export interface ClientEntitlement
+{
+    readonly State: EntitlementState
+    readonly Limits: PlanLimits
+    readonly Version: number
     readonly UpdatedAt: string
 }
 
@@ -115,6 +128,17 @@ export interface PaymentReference
     readonly EventType: string | null
 }
 
+// One tenant of a client: its own plan subscription, entitlement (with its hold) and statement deliveries.
+export interface TenantDetail
+{
+    readonly TenantId: string
+    readonly Name: string
+    readonly CreatedAt: string
+    readonly Subscription: Subscription | null
+    readonly Entitlement: Entitlement | null
+    readonly Statements: readonly StatementDelivery[]
+}
+
 export interface ClientDetail
 {
     readonly ClientId: string
@@ -126,9 +150,14 @@ export interface ClientDetail
     readonly Admins: readonly ClientAdmin[]
     readonly PendingAdmins: readonly PendingAdmin[]
     readonly People: readonly ClientPerson[]
-    readonly Subscription: Subscription | null
-    readonly Entitlement: Entitlement | null
-    readonly Statements: readonly StatementDelivery[]
+    // The client-wide tenants cap (D2), or null when none is set.
+    readonly Cap: number | null
+    // The account-wide hold (D4): the kill switch that suspends every tenant.
+    readonly Hold: boolean
+    readonly HoldReason: string | null
+    readonly ClientEntitlement: ClientEntitlement | null
+    readonly ClientStatements: readonly StatementDelivery[]
+    readonly Tenants: readonly TenantDetail[]
     readonly PaymentReferences: readonly PaymentReference[]
 }
 
@@ -154,6 +183,7 @@ export interface Plan
 
 export interface EntitlementRow
 {
+    readonly TenantId: string
     readonly ClientId: string
     readonly ClientName: string
     readonly PlanId: string
@@ -398,7 +428,12 @@ export class LedgerWire
     private static readonly KindMember = 'Kind'
     private static readonly NameMember = 'Name'
     private static readonly PlanIdMember = 'PlanId'
-    private static readonly SubscriptionStateMember = 'SubscriptionState'
+    private static readonly TenantIdMember = 'TenantId'
+    private static readonly TenantCountMember = 'TenantCount'
+    private static readonly CapMember = 'Cap'
+    private static readonly TenantsMember = 'Tenants'
+    private static readonly ClientEntitlementMember = 'ClientEntitlement'
+    private static readonly ClientStatementsMember = 'ClientStatements'
     private static readonly EntitlementStateMember = 'EntitlementState'
     private static readonly CreatedAtMember = 'CreatedAt'
     private static readonly CampaignIdMember = 'CampaignId'
@@ -455,8 +490,7 @@ export class LedgerWire
     public static ClientDetail(payload: unknown): ClientDetail
     {
         const o = WireObject.Of(payload)
-        const subscription = o.NullableObject(LedgerWire.SubscriptionMember)
-        const entitlement = o.NullableObject(LedgerWire.EntitlementMember)
+        const entitlement = o.NullableObject(LedgerWire.ClientEntitlementMember)
         return {
             ClientId: o.String(LedgerWire.ClientIdMember),
             Kind: o.Enum(LedgerWire.KindMember, ClientKind),
@@ -467,9 +501,12 @@ export class LedgerWire
             Admins: o.List(LedgerWire.AdminsMember, a => LedgerWire.Admin(a)),
             PendingAdmins: o.List(LedgerWire.PendingAdminsMember, p => LedgerWire.PendingAdmin(p)),
             People: o.List(LedgerWire.PeopleMember, p => LedgerWire.Person(p)),
-            Subscription: subscription === null ? null : LedgerWire.Subscription(subscription),
-            Entitlement: entitlement === null ? null : LedgerWire.Entitlement(entitlement),
-            Statements: o.List(LedgerWire.StatementsMember, s => LedgerWire.Statement(s)),
+            Cap: o.NullableNumber(LedgerWire.CapMember),
+            Hold: o.Boolean(LedgerWire.HoldMember),
+            HoldReason: o.NullableString(LedgerWire.HoldReasonMember),
+            ClientEntitlement: entitlement === null ? null : LedgerWire.ClientEntitlement(entitlement),
+            ClientStatements: o.List(LedgerWire.ClientStatementsMember, s => LedgerWire.Statement(s)),
+            Tenants: o.List(LedgerWire.TenantsMember, t => LedgerWire.Tenant(t)),
             PaymentReferences: o.List(LedgerWire.PaymentReferencesMember, r => LedgerWire.PaymentReference(r)),
         }
     }
@@ -499,6 +536,7 @@ export class LedgerWire
     public static EntitlementRows(payload: unknown): EntitlementRow[]
     {
         return WireObject.Of(payload).RequiredList(LedgerWire.EntitlementsMember, o => ({
+            TenantId: o.String(LedgerWire.TenantIdMember),
             ClientId: o.String(LedgerWire.ClientIdMember),
             ClientName: o.String(LedgerWire.ClientNameMember),
             PlanId: o.String(LedgerWire.PlanIdMember),
@@ -541,10 +579,34 @@ export class LedgerWire
             ClientId: o.String(LedgerWire.ClientIdMember),
             Kind: o.Enum(LedgerWire.KindMember, ClientKind),
             Name: o.String(LedgerWire.NameMember),
-            PlanId: o.NullableString(LedgerWire.PlanIdMember),
-            SubscriptionState: o.NullableEnum(LedgerWire.SubscriptionStateMember, SubscriptionState),
+            TenantCount: o.Number(LedgerWire.TenantCountMember),
+            Cap: o.NullableNumber(LedgerWire.CapMember),
             EntitlementState: o.NullableEnum(LedgerWire.EntitlementStateMember, EntitlementState),
             CreatedAt: o.String(LedgerWire.CreatedAtMember),
+        }
+    }
+
+    private static Tenant(o: WireObject): TenantDetail
+    {
+        const subscription = o.NullableObject(LedgerWire.SubscriptionMember)
+        const entitlement = o.NullableObject(LedgerWire.EntitlementMember)
+        return {
+            TenantId: o.String(LedgerWire.TenantIdMember),
+            Name: o.String(LedgerWire.NameMember),
+            CreatedAt: o.String(LedgerWire.CreatedAtMember),
+            Subscription: subscription === null ? null : LedgerWire.Subscription(subscription),
+            Entitlement: entitlement === null ? null : LedgerWire.Entitlement(entitlement),
+            Statements: o.List(LedgerWire.StatementsMember, s => LedgerWire.Statement(s)),
+        }
+    }
+
+    private static ClientEntitlement(o: WireObject): ClientEntitlement
+    {
+        return {
+            State: o.Enum(LedgerWire.StateMember, EntitlementState),
+            Limits: o.Counts(LedgerWire.LimitsMember),
+            Version: o.Number(LedgerWire.VersionMember),
+            UpdatedAt: o.String(LedgerWire.UpdatedAtMember),
         }
     }
 

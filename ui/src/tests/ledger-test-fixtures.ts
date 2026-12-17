@@ -1,6 +1,6 @@
 import { AppShellConfig, SignInMethod } from '@pragmatic-tech-ai/pragmatic-app-shell'
 import { LedgerApiClient } from '../api/ledger-api-client.js'
-import type { ClientDetail } from '../api/ledger-wire.js'
+import type { ClientDetail, TenantDetail } from '../api/ledger-wire.js'
 import type { ILedgerPageHost } from '../shell/page-host.js'
 import type { IPageVisibility } from '../shell/page-visibility.js'
 import type { PageViewModel } from '../shell/page-view-model.js'
@@ -182,10 +182,32 @@ export class Samples
             Admins: [],
             PendingAdmins: [],
             People: [],
-            Subscription: null,
-            Entitlement: null,
-            Statements: [],
+            Cap: null,
+            Hold: false,
+            HoldReason: null,
+            ClientEntitlement: null,
+            ClientStatements: [],
+            Tenants: [],
             PaymentReferences: [],
+            ...overrides,
+        }
+    }
+
+    public static Tenant(overrides: Partial<TenantDetail> = {}): TenantDetail
+    {
+        return {
+            TenantId: 'acme-main',
+            Name: 'Acme Main',
+            CreatedAt: '2026-11-01T10:30:00.000Z',
+            Subscription: {
+                PlanId: 'team', State: 'past-due' as never, PaddleSubscriptionId: 'sub_1', PaddleCustomerId: 'ctm_1',
+                PaddleTransactionId: null, CurrentPeriodEnd: '2026-12-01T00:00:00Z', CancelsAt: null, UpdatedAt: '2026-11-02T00:00:00Z',
+            },
+            Entitlement: {
+                PlanId: 'team', State: 'active' as never, Limits: { hives: 5, 'verified-domains': 10 }, Version: 3, Hold: false,
+                HoldReason: null, Granted: false, UpdatedAt: '2026-11-02T00:00:00Z',
+            },
+            Statements: [{ Version: 3, State: 'delivered', CreatedAt: '2026-11-02T00:00:00Z', DeliveredAt: '2026-11-02T00:01:00Z', Attempts: 1, LastError: null }],
             ...overrides,
         }
     }
@@ -197,15 +219,10 @@ export class Samples
             InvitationCode: 'EARLY',
             Admins: [{ Issuer: 'https://idp', Subject: 'u1', Email: 'ann@acme.test' }],
             People: [{ PersonId: 'p1', Name: 'Bob', Email: 'bob@acme.test', Role: 'billing' }],
-            Subscription: {
-                PlanId: 'team', State: 'past-due' as never, PaddleSubscriptionId: 'sub_1', PaddleCustomerId: 'ctm_1',
-                PaddleTransactionId: null, CurrentPeriodEnd: '2026-12-01T00:00:00Z', CancelsAt: null, UpdatedAt: '2026-11-02T00:00:00Z',
-            },
-            Entitlement: {
-                PlanId: 'team', State: 'active' as never, Limits: { seats: 5, projects: 10 }, Version: 3, Hold: false,
-                HoldReason: null, Granted: false, UpdatedAt: '2026-11-02T00:00:00Z',
-            },
-            Statements: [{ Version: 3, State: 'delivered', CreatedAt: '2026-11-02T00:00:00Z', DeliveredAt: '2026-11-02T00:01:00Z', Attempts: 1, LastError: null }],
+            Cap: 5,
+            ClientEntitlement: { State: 'active' as never, Limits: { tenants: 5 }, Version: 2, UpdatedAt: '2026-11-02T00:00:00Z' },
+            ClientStatements: [{ Version: 2, State: 'delivered', CreatedAt: '2026-11-02T00:00:00Z', DeliveredAt: '2026-11-02T00:01:00Z', Attempts: 1, LastError: null }],
+            Tenants: [Samples.Tenant()],
             PaymentReferences: [{ Kind: 'customer' as never, PaddleId: 'ctm_1', RecordedAt: '2026-11-02T00:00:00Z', EventType: 'customer.created' }],
         })
     }

@@ -25,12 +25,14 @@ resources EntitlementsResources {
                             ColumnDefinition [ Width = GridLength.Star ]
                             ColumnDefinition [ Width = GridLength.Star ]
                             ColumnDefinition [ Width = GridLength.Star ]
+                            ColumnDefinition [ Width = GridLength.Star ]
                         }
                         TextBlock [ Grid.Column = 0, Text = "Client", Style = @LedgerLinkHeader ]
-                        TextBlock [ Grid.Column = 1, Text = "Plan", Style = @LedgerHeader ]
-                        TextBlock [ Grid.Column = 2, Text = "State", Style = @LedgerHeader ]
-                        TextBlock [ Grid.Column = 3, Text = "Version", Style = @LedgerHeader ]
-                        TextBlock [ Grid.Column = 4, Text = "Delivered", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 1, Text = "Tenant", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 2, Text = "Plan", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 3, Text = "State", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 4, Text = "Version", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 5, Text = "Delivered", Style = @LedgerHeader ]
                     }
                     ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $Rows, ItemTemplate = @EntitlementRowTemplate ]
                 }
@@ -46,14 +48,16 @@ resources EntitlementsResources {
                 ColumnDefinition [ Width = GridLength.Star ]
                 ColumnDefinition [ Width = GridLength.Star ]
                 ColumnDefinition [ Width = GridLength.Star ]
+                ColumnDefinition [ Width = GridLength.Star ]
             }
             Button [ Grid.Column = 0, Variant = Ghost, Command = $OpenCommand, HorizontalAlignment = Left ] {
                 TextBlock [ Text = $ClientName, Style = @UiLabel ]
             }
-            TextBlock [ Grid.Column = 1, Text = $PlanId, Foreground = @Fg1, VerticalAlignment = Center ]
-            TextBlock [ Grid.Column = 2, Text = $StateLabel, Foreground = @Fg1, VerticalAlignment = Center ]
-            TextBlock [ Grid.Column = 3, Text = $VersionText, Foreground = @Fg1, VerticalAlignment = Center ]
-            TextBlock [ Grid.Column = 4, Text = $DeliveredLabel, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 1, Text = $TenantId, Style = @Code, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 2, Text = $PlanId, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 3, Text = $StateLabel, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 4, Text = $VersionText, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 5, Text = $DeliveredLabel, Foreground = @Fg1, VerticalAlignment = Center ]
         }
     }
 }
