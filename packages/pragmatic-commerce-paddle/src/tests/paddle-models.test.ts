@@ -145,7 +145,8 @@ describe('PaddleCustomData', () =>
     it('names the ledger keys', () =>
     {
         assert.equal(PaddleCustomData.ClientIdKey, 'pragmatic_client_id')
+        assert.equal(PaddleCustomData.TenantIdKey, 'pragmatic_tenant_id')
         assert.equal(PaddleCustomData.PlanIdKey, 'pragmatic_plan_id')
-        assert.deepEqual(PaddleCustomData.For('acme', 'team'), { pragmatic_client_id: 'acme', pragmatic_plan_id: 'team' })
+        assert.deepEqual(PaddleCustomData.For('acme', 'acme-eu', 'team'), { pragmatic_client_id: 'acme', pragmatic_tenant_id: 'acme-eu', pragmatic_plan_id: 'team' })
     })
 })

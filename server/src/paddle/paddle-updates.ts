@@ -21,6 +21,7 @@ export class PaddleUpdates
             CurrentPeriodEnd: subscription.CurrentPeriodEnd,
             CancelsAt: cancelled ? subscription.CanceledAt : subscription.ScheduledCancelAt,
             ClientIdHint: subscription.CustomData.get(PaddleCustomData.ClientIdKey) ?? null,
+            TenantIdHint: subscription.CustomData.get(PaddleCustomData.TenantIdKey) ?? null,
             PlanIdHint: subscription.CustomData.get(PaddleCustomData.PlanIdKey) ?? null,
             TransactionId: subscription.TransactionId,
             FromReply: fromReply,

@@ -6,8 +6,8 @@ import { PaddleUpdates } from './paddle-updates.js'
 
 /**
  * The ledger's payment provider on Paddle Billing: a checkout is a Paddle transaction for the plan's price carrying
- * the client and plan in its custom data (Paddle.js opens it; the subscription it creates carries the same custom
- * data back in the webhook), and a cancel is Paddle's subscription cancel.
+ * the client, the tenant it bills and the plan in its custom data (Paddle.js opens it; the subscription it creates
+ * carries the same custom data back in the webhook), and a cancel is Paddle's subscription cancel.
  */
 export class PaddleBilling implements IBillingProvider
 {
@@ -18,9 +18,9 @@ export class PaddleBilling implements IBillingProvider
     {
     }
 
-    public async StartCheckout(clientId: string, planId: string, priceId: string, paddleCustomerId: string | null): Promise<CheckoutStarted>
+    public async StartCheckout(clientId: string, tenantId: string, planId: string, priceId: string, paddleCustomerId: string | null): Promise<CheckoutStarted>
     {
-        const transaction = await this.client.CreateTransaction({ PriceId: priceId, Quantity: PaddleBilling.Quantity, CustomData: PaddleCustomData.For(clientId, planId), CustomerId: paddleCustomerId })
+        const transaction = await this.client.CreateTransaction({ PriceId: priceId, Quantity: PaddleBilling.Quantity, CustomData: PaddleCustomData.For(clientId, tenantId, planId), CustomerId: paddleCustomerId })
         return { TransactionId: transaction.Id, CheckoutUrl: transaction.CheckoutUrl, PaddleCustomerId: transaction.CustomerId }
     }
 

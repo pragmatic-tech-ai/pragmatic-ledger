@@ -13,8 +13,9 @@ export interface SubscriptionUpdate
     PriceIds: readonly string[]
     CurrentPeriodEnd: Date | null
     CancelsAt: Date | null
-    /** The client and plan the checkout carried in its custom data, when present. */
+    /** The client, tenant and plan the checkout carried in its custom data, when present. */
     ClientIdHint: string | null
+    TenantIdHint: string | null
     PlanIdHint: string | null
     /** The transaction that created the subscription, when the event says. */
     TransactionId: string | null
@@ -46,7 +47,7 @@ export interface CheckoutStarted
 /** The payment provider as the ledger uses it (Paddle; tests use a fake). */
 export interface IBillingProvider
 {
-    StartCheckout(clientId: string, planId: string, priceId: string, paddleCustomerId: string | null): Promise<CheckoutStarted>
+    StartCheckout(clientId: string, tenantId: string, planId: string, priceId: string, paddleCustomerId: string | null): Promise<CheckoutStarted>
     Cancel(paddleSubscriptionId: string, when: CancelWhen): Promise<SubscriptionUpdate>
 }
 

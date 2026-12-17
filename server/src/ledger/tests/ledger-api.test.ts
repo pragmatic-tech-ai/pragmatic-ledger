@@ -93,7 +93,7 @@ describe('ledger internal API (cabinet -> ledger) end to end', () =>
         const reference = await f.Client.StartCheckout(token, new StartCheckoutRequest('team'))
         assert.equal(reference.TransactionId, LedgerFixtures.TransactionId)
         assert.equal(reference.CheckoutUrl, 'https://checkout.example/txn')
-        assert.deepEqual(f.Harness.Billing.Checkouts, ['acme|team|' + LedgerFixtures.PriceId + '|'])
+        assert.deepEqual(f.Harness.Billing.Checkouts, ['acme|acme|team|' + LedgerFixtures.PriceId + '|'])
         assert.equal((await f.Client.MyClient(token))?.Subscription?.State, SubscriptionState.Pending)
         await f.Harness.Service.ApplySubscription(LedgerFixtures.Update({ TransactionId: LedgerFixtures.TransactionId }))
         await Expect.Code(f.Client.StartCheckout(token, new StartCheckoutRequest('team')), LedgerErrorCode.AlreadySubscribed)
@@ -120,6 +120,7 @@ describe('ledger internal API (cabinet -> ledger) end to end', () =>
     {
         const token = await f.Token()
         await f.Client.RegisterClient(token, new RegisterClientRequest(ClientKind.Organisation, 'Acme'))
+        await f.Harness.Service.RegisterTenant('acme', 'acme', 'Acme')
         f.Harness.Billing.Fail = true
         await assert.rejects(f.Client.StartCheckout(token, new StartCheckoutRequest('team')), (err: unknown) => err instanceof LedgerApiError && err.Status === 503)
         assert.equal((await f.Client.MyClient(token))?.Subscription, null)

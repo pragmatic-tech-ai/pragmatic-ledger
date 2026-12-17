@@ -119,7 +119,7 @@ export class LedgerService
         return clientId === null ? null : this.store.Client(clientId)
     }
 
-    /** The customer's view of a client (its primary tenant's subscription, until checkout is per-tenant in P2). */
+    /** The customer's view of a client (its billed tenant's subscription; the cabinet bills the primary tenant). */
     public async ViewOf(client: ClientRecord): Promise<ClientView>
     {
         const admins = await this.store.AdminsOf(client.ClientId)
@@ -127,7 +127,7 @@ export class LedgerService
         return new ClientView(client.ClientId, client.Kind, client.Name, admins.map(admin => admin.Subject), subscription?.ToView() ?? null)
     }
 
-    /** The client's subscription on its primary tenant (the single subscription per client, until P2). */
+    /** The client's subscription on its billed (primary) tenant: the one the cabinet shows and cancels. */
     public async Subscription(clientId: string): Promise<SubscriptionRecord | null>
     {
         const primary = await this.PrimaryTenantOf(this.store, clientId)
@@ -144,20 +144,18 @@ export class LedgerService
         return this.store.Plan(planId)
     }
 
-    /** A checkout opened at Paddle for the client's primary tenant: pending until Paddle reports it. A live
-     *  subscription is never overwritten (the caller refused already-subscribed before opening the checkout). */
-    public RecordCheckout(clientId: string, planId: string, checkout: CheckoutStarted): Promise<void>
+    /** A checkout opened at Paddle for one tenant of a client: pending until Paddle reports it. A live subscription is
+     *  never overwritten (the caller refused already-subscribed before opening the checkout). The tenant must be one of
+     *  the client's. */
+    public RecordCheckout(clientId: string, tenantId: string, planId: string, checkout: CheckoutStarted): Promise<void>
     {
-        let tenantId: string | null = null
         return this.Change(async store =>
         {
-            // Until checkout carries a tenant (P2), the client's primary tenant is the billed tenant.
-            const primary = await this.PrimaryTenantOf(store, clientId)
-            if (primary === null)
+            const tenant = await store.Tenant(tenantId)
+            if (tenant === null || tenant.ClientId !== clientId)
             {
                 throw new LedgerApiError(LedgerErrorCode.NoClient)
             }
-            tenantId = primary.TenantId
             const existing = await store.Subscription(tenantId)
             if (existing !== null && existing.IsLive)
             {
@@ -170,14 +168,15 @@ export class LedgerService
             {
                 await store.AddReference(new PaymentReferenceRecord(clientId, PaymentReferenceKind.Customer, checkout.PaddleCustomerId, null, at))
             }
-        }, () => ({ Tenants: tenantId === null ? [] : [tenantId] }))
+        }, { Tenants: [tenantId] })
     }
 
     // --- Paddle
 
     /** Applies what Paddle says about a subscription to the tenant it bills. Answers the client it applied to, or null
      *  when it was a redelivered event, an event older than the last one applied, or a subscription of no tenant of
-     *  ours. The billed tenant is the subscription's own (when on record) or the client's primary tenant. */
+     *  ours. The billed tenant is the subscription's own (when on record), else the tenant its checkout named in custom
+     *  data, else the client's primary tenant. */
     public ApplySubscription(update: SubscriptionUpdate): Promise<string | null>
     {
         let tenantId: string | null = null
@@ -199,12 +198,11 @@ export class LedgerService
             }
             else
             {
-                const primary = await this.PrimaryTenantOf(store, clientId)
-                if (primary === null)
+                tenantId = await this.BilledTenantId(store, clientId, update.TenantIdHint)
+                if (tenantId === null)
                 {
                     return null
                 }
-                tenantId = primary.TenantId
             }
             const current = existing ?? await store.Subscription(tenantId)
             const lastEventAt = current?.LastEventAt ?? null
@@ -834,6 +832,28 @@ export class LedgerService
     private async PrimaryTenantOf(store: SqlLedgerStore, clientId: string): Promise<TenantRecord | null>
     {
         return (await store.TenantsOf(clientId))[0] ?? null
+    }
+
+    /** The tenant a cabinet checkout bills for a client: its primary (oldest) tenant. The cabinet does not yet select a
+     *  tenant, so a client's checkout bills its primary tenant; the console drives per-tenant billing (a later phase). */
+    public BilledTenant(clientId: string): Promise<TenantRecord | null>
+    {
+        return this.PrimaryTenantOf(this.store, clientId)
+    }
+
+    /** The tenant a subscription with no record yet bills: the one its checkout named in custom data, when it is a
+     *  tenant of this client, else the client's primary tenant. Null when the client has no tenant. */
+    private async BilledTenantId(store: SqlLedgerStore, clientId: string, tenantIdHint: string | null): Promise<string | null>
+    {
+        if (tenantIdHint !== null)
+        {
+            const hinted = await store.Tenant(tenantIdHint)
+            if (hinted !== null && hinted.ClientId === clientId)
+            {
+                return hinted.TenantId
+            }
+        }
+        return (await this.PrimaryTenantOf(store, clientId))?.TenantId ?? null
     }
 
     private async KnownClient(store: SqlLedgerStore, clientId: string | null): Promise<string | null>

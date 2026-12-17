@@ -44,13 +44,18 @@ export class LedgerApiService implements ILedgerApiService
         {
             throw new LedgerApiError(LedgerErrorCode.PlanNotPurchasable)
         }
+        const tenant = await this.ledger.BilledTenant(client.ClientId)
+        if (tenant === null)
+        {
+            throw new LedgerApiError(LedgerErrorCode.NoClient)
+        }
         const existing = await this.ledger.Subscription(client.ClientId)
         if (existing !== null && existing.IsLive)
         {
             throw new LedgerApiError(LedgerErrorCode.AlreadySubscribed)
         }
-        const checkout = await this.Provider(() => this.billing.StartCheckout(client.ClientId, plan.PlanId, plan.PaddlePriceId as string, existing?.PaddleCustomerId ?? null))
-        await this.ledger.RecordCheckout(client.ClientId, plan.PlanId, checkout)
+        const checkout = await this.Provider(() => this.billing.StartCheckout(client.ClientId, tenant.TenantId, plan.PlanId, plan.PaddlePriceId as string, existing?.PaddleCustomerId ?? null))
+        await this.ledger.RecordCheckout(client.ClientId, tenant.TenantId, plan.PlanId, checkout)
         return new CheckoutReference(checkout.TransactionId, checkout.CheckoutUrl)
     }
 
