@@ -1,6 +1,7 @@
-import { Observable, ObservableCollection, type RelayCommand } from '@pragmatic-tech-ai/mural/runtime'
+import { Observable, ObservableCollection, type ICommand, type RelayCommand } from '@pragmatic-tech-ai/mural/runtime'
 import { ApiError } from '@pragmatic-tech-ai/pragmatic-app-shell'
 import type { ApprovalDto } from '../../api/automation-wire.js'
+import { BoundCommand } from '../../shell/bound-command.js'
 import { LedgerFormat } from '../../shell/ledger-format.js'
 import { OptionViewModel } from '../../shell/option-view-model.js'
 import type { ILedgerPageHost } from '../../shell/page-host.js'
@@ -21,9 +22,18 @@ export class ApprovalRowViewModel extends Observable
 
     private refuseReason = ApprovalRowViewModel.NoText
 
-    public constructor(public readonly Approval: ApprovalDto, private readonly open: RelayCommand, private readonly approve: RelayCommand, private readonly refuse: RelayCommand)
+    // Each button binds this row as the command parameter (the page builds one shared command per action); without the
+    // binding the page handler runs with no row and returns early, leaving the button inert.
+    private readonly openCommand: ICommand
+    private readonly approveCommand: ICommand
+    private readonly refuseCommand: ICommand
+
+    public constructor(public readonly Approval: ApprovalDto, open: ICommand, approve: ICommand, refuse: ICommand)
     {
         super()
+        this.openCommand = new BoundCommand(open, this)
+        this.approveCommand = new BoundCommand(approve, this)
+        this.refuseCommand = new BoundCommand(refuse, this)
     }
 
     public get ActionLabel(): string
@@ -85,19 +95,19 @@ export class ApprovalRowViewModel extends Observable
         return this.refuseReason.trim()
     }
 
-    public get OpenCommand(): RelayCommand
+    public get OpenCommand(): ICommand
     {
-        return this.open
+        return this.openCommand
     }
 
-    public get ApproveCommand(): RelayCommand
+    public get ApproveCommand(): ICommand
     {
-        return this.approve
+        return this.approveCommand
     }
 
-    public get RefuseCommand(): RelayCommand
+    public get RefuseCommand(): ICommand
     {
-        return this.refuse
+        return this.refuseCommand
     }
 }
 
