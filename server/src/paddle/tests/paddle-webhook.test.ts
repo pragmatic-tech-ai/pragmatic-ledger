@@ -69,6 +69,7 @@ describe('Paddle webhook (its own listener)', () =>
     {
         h = await (await LedgerHarness.Create()).WithTeamPlan()
         await h.Service.RegisterClient(LedgerFixtures.Customer(), new RegisterClientRequest(ClientKind.Organisation, 'Acme'))
+        await h.Service.RegisterTenant('acme', 'acme', 'Acme')
         const routes = new PaddleWebhookEndpoint(new PaddleWebhookSignature(Secret), h.Service).MountOn(new RouteTable())
         host = new AppHost(new AppHostConfig(), { Routes: routes, Problems: new ProblemMapper(() => undefined) })
         await host.Listen(0, '127.0.0.1')
@@ -94,11 +95,11 @@ describe('Paddle webhook (its own listener)', () =>
         const answer = await Post(body, Webhook.Sign(body))
         assert.equal(answer.Status, 200)
         assert.equal(answer.Json.Outcome, 'applied')
-        const detail = await h.Service.Detail('acme')
-        assert.equal(detail.Subscription?.State, SubscriptionState.Active)
-        assert.equal(detail.Subscription?.PlanId, 'team')
-        assert.equal(detail.Subscription?.CurrentPeriodEnd?.toISOString(), '2026-12-20T10:00:00.000Z')
-        assert.equal(detail.Entitlement?.State, EntitlementState.Active)
+        const tenant = (await h.Service.Detail('acme')).Tenants[0]
+        assert.equal(tenant?.Subscription?.State, SubscriptionState.Active)
+        assert.equal(tenant?.Subscription?.PlanId, 'team')
+        assert.equal(tenant?.Subscription?.CurrentPeriodEnd?.toISOString(), '2026-12-20T10:00:00.000Z')
+        assert.equal(tenant?.Entitlement?.State, EntitlementState.Active)
     })
 
     it('a signed simulated event (ntfsimevt_ id) is accepted', async () =>
@@ -118,7 +119,7 @@ describe('Paddle webhook (its own listener)', () =>
         const stale = await Post(body, Webhook.Sign(body, new Date(Date.now() - 60_000)))
         assert.equal(stale.Status, 401)
         assert.equal(stale.Json.code, 'invalid-signature')
-        assert.equal((await h.Service.Detail('acme')).Subscription, null)
+        assert.equal((await h.Service.Detail('acme')).Tenants[0]?.Subscription, null)
     })
 
     it('a signed body that is not an event is 400; a redelivery and an event of nobody are ignored', async () =>
@@ -137,13 +138,13 @@ describe('Paddle webhook (its own listener)', () =>
         await Post(created, Webhook.Sign(created))
         const pastDue = Webhook.Subscription('evt_01hv8x2acma2gz3he5gxv1fxh2', 'subscription.past_due', 'past_due', '2026-12-20T10:05:00.000Z')
         await Post(pastDue, Webhook.Sign(pastDue))
-        assert.equal((await h.Service.Detail('acme')).Entitlement?.State, EntitlementState.Active)
+        assert.equal((await h.Service.Detail('acme')).Tenants[0]?.Entitlement?.State, EntitlementState.Active)
         const canceled = Webhook.Subscription('evt_01hv8x2acma2gz3he5gxv1fxh3', 'subscription.canceled', 'canceled', '2026-12-27T10:05:00.000Z', { canceled_at: '2026-12-27T10:05:00.000Z' })
         await Post(canceled, Webhook.Sign(canceled))
-        const detail = await h.Service.Detail('acme')
-        assert.equal(detail.Subscription?.State, SubscriptionState.Cancelled)
-        assert.equal(detail.Subscription?.CancelsAt?.toISOString(), '2026-12-27T10:05:00.000Z')
-        assert.equal(detail.Entitlement?.State, EntitlementState.Suspended)
+        const tenant = (await h.Service.Detail('acme')).Tenants[0]
+        assert.equal(tenant?.Subscription?.State, SubscriptionState.Cancelled)
+        assert.equal(tenant?.Subscription?.CancelsAt?.toISOString(), '2026-12-27T10:05:00.000Z')
+        assert.equal(tenant?.Entitlement?.State, EntitlementState.Suspended)
     })
 
     it('a completed transaction keeps its reference', async () =>

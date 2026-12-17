@@ -122,7 +122,7 @@ describe('LedgerApplication (composed, pg-mem, fake IdPs)', () =>
         assert.equal((await fetch(main + '/healthz')).status, 200)
         assert.equal((await fetch(hooks + '/healthz')).status, 200)
         assert.ok((await (await fetch(main + '/')).text()).includes('Pragmatic Ledger'))
-        assert.equal((await app.Ledger.Detail('pragmatic')).Grant?.PlanId, 'internal')
+        assert.equal((await app.Ledger.Detail('pragmatic')).Tenants[0]?.Grant?.PlanId, 'internal')
     })
 
     // Signs in through the realm with the given claims; answers the session cookie and the ID token the realm issued.

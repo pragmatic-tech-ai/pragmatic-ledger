@@ -73,7 +73,7 @@ export class StaffApiRoutes
     private static readonly PositiveOrNull = ': must be a positive integer or null'
     private static readonly PendingIssuerReason = ': an administrator added by email alone is bound at the central login, so the issuer must be '
     private static readonly F = {
-        Kind: 'Kind', Name: 'Name', Issuer: 'Issuer', Subject: 'Subject', Email: 'Email', Role: 'Role', PlanId: 'PlanId',
+        Kind: 'Kind', Name: 'Name', Issuer: 'Issuer', Subject: 'Subject', Email: 'Email', Role: 'Role', PlanId: 'PlanId', TenantId: 'TenantId',
         Reason: 'Reason', Description: 'Description', PaddlePriceId: 'PaddlePriceId', Offered: 'Offered', Limits: 'Limits',
         CampaignId: 'CampaignId', Code: 'Code', MaxUses: 'MaxUses', ExpiresAt: 'ExpiresAt',
         Clients: 'Clients', People: 'People', Plans: 'Plans', Entitlements: 'Entitlements', Campaigns: 'Campaigns', Entries: 'Entries',
@@ -128,10 +128,11 @@ export class StaffApiRoutes
                 JsonFields.Of(body).OnlyKnown([])
                 await this.ledger.RemovePerson(clientId, ctx.Param(StaffApiRoutes.PersonIdParam))
             }),
-            this.ClientPost(P.Grant, StaffApiRoutes.ActionPlanGrant, AutomationCeiling.Supervised, async (clientId, body) =>
+            this.ClientPost(P.Grant, StaffApiRoutes.ActionPlanGrant, AutomationCeiling.Supervised, async (_clientId, body) =>
             {
-                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.PlanId])
-                await this.ledger.GrantPlan(clientId, StaffIdRule.Id.Read(fields, StaffApiRoutes.F.PlanId))
+                // A grant is tenant-scoped now: the body names the tenant of the client (the route path) to grant to.
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.TenantId, StaffApiRoutes.F.PlanId])
+                await this.ledger.GrantPlan(StaffIdRule.Id.Read(fields, StaffApiRoutes.F.TenantId), StaffIdRule.Id.Read(fields, StaffApiRoutes.F.PlanId))
             }),
             this.ClientPost(P.Hold, StaffApiRoutes.ActionClientHold, AutomationCeiling.Supervised, async (clientId, body) =>
             {

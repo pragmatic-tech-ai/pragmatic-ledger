@@ -106,6 +106,8 @@ export class LedgerApplication
         const dispatcher = new EntitlementDispatcher(store, sender)
         const ledger = new LedgerService(store, dispatcher)
         await ledger.Seed()
+        // Per-tenant billing (D5): give any pre-migration client a tenant cap from its old pooled plan. Idempotent.
+        await ledger.BackfillClientCaps()
 
         const paddle = new PaddleClient(settings.PaddleApiUrl, await PaddleApiKey.FromFile(settings.PaddleApiKeyFile), seams.PaddleHttp)
         const signature = await PaddleWebhookSignature.FromFile(settings.PaddleWebhookSecretFile, settings.WebhookToleranceSeconds)

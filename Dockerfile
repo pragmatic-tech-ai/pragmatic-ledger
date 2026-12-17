@@ -40,7 +40,8 @@ COPY server/package.json server/
 COPY ui/package.json ui/
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
     npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
-    && find node_modules -type f \( -name '*.map' -o -name '*.tsbuildinfo' -o -name '*.md' \) -delete
+    && mkdir -p server/node_modules \
+    && find node_modules server/node_modules -type f \( -name '*.map' -o -name '*.tsbuildinfo' -o -name '*.md' \) -delete
 
 FROM ${NODE_IMAGE}
 ARG VERSION=dev
@@ -55,6 +56,11 @@ ENV NODE_ENV=production
 RUN groupadd --system --gid 10001 pragmatic && useradd --system --no-create-home --uid 10001 --gid 10001 pragmatic
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
+# Workspace installs do not always hoist every runtime dependency to the root node_modules; npm may place a
+# server-only dependency (e.g. pragmatic-realm-custom, resolved by the daemon) under server/node_modules. Ship it
+# too so the server resolves its imports regardless of hoisting. The deps stage always creates the directory, so
+# this copy holds whatever npm nested there and is empty when everything hoisted.
+COPY --from=deps /app/server/node_modules ./server/node_modules
 COPY --from=build /src/package.json ./
 COPY --from=build /src/packages/pragmatic-commerce-paddle/package.json ./packages/pragmatic-commerce-paddle/
 COPY --from=build /src/packages/pragmatic-commerce-paddle/dist ./packages/pragmatic-commerce-paddle/dist

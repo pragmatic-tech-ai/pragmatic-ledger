@@ -1,12 +1,14 @@
 import { SubscriptionState, SubscriptionView } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 
-/** A client's subscription as the ledger knows it from Paddle: plan, state and Paddle's references, never amounts.
- *  `LastEventAt` is when the newest Paddle event applied to it occurred (older events are ignored). */
+/** A tenant's subscription as the ledger knows it from Paddle: plan, state and Paddle's references, never amounts.
+ *  Keyed by `TenantId`; `ClientId` is the payer whose Paddle customer bills it. `LastEventAt` is when the newest
+ *  Paddle event applied to it occurred (older events are ignored). */
 export class SubscriptionRecord
 {
     private static readonly LiveStates: ReadonlySet<SubscriptionState> = new Set([SubscriptionState.Trialing, SubscriptionState.Active, SubscriptionState.PastDue, SubscriptionState.Paused])
 
     public constructor(
+        public readonly TenantId: string,
         public readonly ClientId: string,
         public readonly PlanId: string,
         public readonly State: SubscriptionState,
