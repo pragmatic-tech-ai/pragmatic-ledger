@@ -1,7 +1,8 @@
 import type { CentralLoginSubject } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
-import { CheckoutReference, LedgerApiError, LedgerErrorCode } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
-import type { CancelSubscriptionRequest, ClientView, ILedgerApiService, PlanView, RegisterClientRequest, StartCheckoutRequest, SubscriptionView } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
+import { CheckoutReference, LedgerApiError, LedgerErrorCode, TenantView } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
+import type { CancelSubscriptionRequest, ClientView, ILedgerApiService, PlanView, RegisterClientRequest, RegisterTenantRequest, StartCheckoutRequest, SubscriptionView } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import type { ClientRecord } from '../domain/client-records.js'
+import { StaffErrorCode, StaffProblem } from './staff-problem.js'
 import type { IBillingProvider } from './ledger-inputs.js'
 import type { LedgerService } from './ledger-service.js'
 
@@ -12,6 +13,13 @@ import type { LedgerService } from './ledger-service.js'
  */
 export class LedgerApiService implements ILedgerApiService
 {
+    /** The tenant domain refuses with StaffProblem (RequireClient and RegisterTenant are the staff layer's); the mesh
+     *  API answers in its own codes, so each is mapped to the LedgerErrorCode the caller parses. */
+    private static readonly TenantErrors: ReadonlyMap<StaffErrorCode, LedgerErrorCode> = new Map<StaffErrorCode, LedgerErrorCode>([
+        [StaffErrorCode.UnknownClient, LedgerErrorCode.UnknownClient],
+        [StaffErrorCode.TenantTaken, LedgerErrorCode.TenantTaken],
+    ])
+
     public constructor(private readonly ledger: LedgerService, private readonly billing: IBillingProvider)
     {
     }
@@ -19,6 +27,19 @@ export class LedgerApiService implements ILedgerApiService
     public async RegisterClient(customer: CentralLoginSubject, request: RegisterClientRequest): Promise<ClientView>
     {
         return this.ledger.ViewOf(await this.ledger.RegisterClient(customer, request))
+    }
+
+    public async RegisterTenant(request: RegisterTenantRequest): Promise<TenantView>
+    {
+        try
+        {
+            const tenant = await this.ledger.RegisterTenant(request.ClientId, request.TenantId, request.Name)
+            return new TenantView(tenant.TenantId, tenant.ClientId, tenant.Name)
+        }
+        catch (err)
+        {
+            throw LedgerApiService.MeshErrorOf(err)
+        }
     }
 
     public async MyClient(customer: CentralLoginSubject): Promise<ClientView | null>
@@ -94,5 +115,12 @@ export class LedgerApiService implements ILedgerApiService
         {
             throw new LedgerApiError(LedgerErrorCode.Unavailable)
         }
+    }
+
+    /** A tenant-domain StaffProblem becomes its mesh LedgerApiError; any other error is passed through unchanged. */
+    private static MeshErrorOf(err: unknown): unknown
+    {
+        const code = err instanceof StaffProblem ? LedgerApiService.TenantErrors.get(err.StaffCode) : undefined
+        return code === undefined ? err : new LedgerApiError(code)
     }
 }
