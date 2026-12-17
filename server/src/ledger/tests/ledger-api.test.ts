@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { AppHost, AppHostConfig, ProblemMapper, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { ClientKind, CustomerCallAuthenticator } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { RealmTokenVerifier } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc'
-import { CancelSubscriptionRequest, CancelWhen, LedgerApiClient, LedgerApiError, LedgerApiLink, LedgerApiRoutes, LedgerErrorCode, RegisterClientRequest, StartCheckoutRequest, SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
+import { CancelSubscriptionRequest, CancelWhen, LedgerApiClient, LedgerApiError, LedgerApiLink, LedgerApiRoutes, LedgerErrorCode, RegisterClientRequest, RegisterTenantRequest, StartCheckoutRequest, SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { FakeOidcHttpClient, FakeOidcIdp } from '@pragmatic-tech-ai/pragmatic-identity-source-oidc/testing'
 import { EntitlementLimits } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { LedgerApiService } from '../ledger-api-service.js'
@@ -69,6 +69,20 @@ describe('ledger internal API (cabinet -> ledger) end to end', () =>
         assert.equal((await f.Client.MyClient(token))?.ClientId, 'acme')
         await Expect.Code(f.Client.RegisterClient(token, new RegisterClientRequest(ClientKind.Organisation, 'Acme')), LedgerErrorCode.AlreadyRegistered)
         assert.deepEqual((await f.Client.ListPlans()).map(p => p.PlanId), ['internal', 'team'])
+    })
+
+    it('registers a tenant under a client (no customer token), idempotently, and refuses an unknown client or taken tenant', async () =>
+    {
+        const token = await f.Token()
+        await f.Client.RegisterClient(token, new RegisterClientRequest(ClientKind.Organisation, 'Acme'))
+        await Expect.Code(f.Client.RegisterTenant(new RegisterTenantRequest('ghost', 'ghost-main', 'Ghost')), LedgerErrorCode.UnknownClient)
+        const created = await f.Client.RegisterTenant(new RegisterTenantRequest('acme', 'acme-main', 'Main'))
+        assert.deepEqual(created.ToJson(), { TenantId: 'acme-main', ClientId: 'acme', Name: 'Main' })
+        const again = await f.Client.RegisterTenant(new RegisterTenantRequest('acme', 'acme-main', 'Main renamed'))
+        assert.deepEqual(again.ToJson(), created.ToJson())
+        const other = await f.Token('u2')
+        await f.Client.RegisterClient(other, new RegisterClientRequest(ClientKind.Organisation, 'Globex'))
+        await Expect.Code(f.Client.RegisterTenant(new RegisterTenantRequest('globex', 'acme-main', 'Theirs')), LedgerErrorCode.TenantTaken)
     })
 
     it('refuses a bad link bearer and a bad or foreign customer token', async () =>
