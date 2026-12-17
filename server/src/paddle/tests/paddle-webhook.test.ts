@@ -102,6 +102,20 @@ describe('Paddle webhook (its own listener)', () =>
         assert.equal(tenant?.Entitlement?.State, EntitlementState.Active)
     })
 
+    it('maps a new subscription to the tenant its checkout named, not the primary', async () =>
+    {
+        await h.Service.RegisterTenant('acme', 'acme-eu', 'Acme EU')
+        const body = Webhook.Subscription('evt_01hv8x2acma2gz3he5gxv1fxc1', 'subscription.created', 'active', '2026-11-20T10:05:00.000Z', {
+            id: 'sub_01hv8x29kz0t586xy6zn1a62ee',
+            transaction_id: null,
+            custom_data: { pragmatic_client_id: 'acme', pragmatic_tenant_id: 'acme-eu', pragmatic_plan_id: 'team' },
+        })
+        assert.equal((await Post(body, Webhook.Sign(body))).Json.Outcome, 'applied')
+        const tenants = (await h.Service.Detail('acme')).Tenants
+        assert.equal(tenants.find(t => t.Tenant.TenantId === 'acme-eu')?.Subscription?.State, SubscriptionState.Active)
+        assert.equal(tenants.find(t => t.Tenant.TenantId === 'acme')?.Subscription, null)
+    })
+
     it('a signed simulated event (ntfsimevt_ id) is accepted', async () =>
     {
         const body = Webhook.Subscription('ntfsimevt_01hv8x2acma2gz3he5gxv1fxhz', 'subscription.created', 'active', '2026-11-20T10:05:00.000Z')
@@ -163,14 +177,14 @@ describe('PaddleBilling', () =>
     {
         const http = new OneReplyHttp({ Status: 201, Body: JSON.stringify({ data: { id: LedgerFixtures.TransactionId, status: 'ready', customer_id: null, checkout: { url: 'https://pay.example/checkout?_ptxn=txn' }, items: [] }, meta: { request_id: 'r' } }) })
         const billing = new PaddleBilling(new PaddleClient('https://sandbox-api.paddle.com', PaddleApiKey.FromValue('pdl_sdbx_apikey_test'), http))
-        const started = await billing.StartCheckout('acme', 'team', LedgerFixtures.PriceId, null)
+        const started = await billing.StartCheckout('acme', 'acme-eu', 'team', LedgerFixtures.PriceId, null)
         assert.equal(started.TransactionId, LedgerFixtures.TransactionId)
         assert.equal(started.CheckoutUrl, 'https://pay.example/checkout?_ptxn=txn')
         const request = http.Requests[0] as PaddleHttpRequest
         assert.equal(request.Method, PaddleHttpMethod.Post)
         assert.ok(request.Url.endsWith('/transactions'))
         const sent = JSON.parse(request.Body ?? '{}') as { custom_data: Record<string, string>, items: { price_id: string }[] }
-        assert.deepEqual(sent.custom_data, { pragmatic_client_id: 'acme', pragmatic_plan_id: 'team' })
+        assert.deepEqual(sent.custom_data, { pragmatic_client_id: 'acme', pragmatic_tenant_id: 'acme-eu', pragmatic_plan_id: 'team' })
         assert.equal(sent.items[0]?.price_id, LedgerFixtures.PriceId)
     })
 

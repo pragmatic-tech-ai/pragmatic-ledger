@@ -115,7 +115,7 @@ describe('LedgerService: subscriptions from Paddle (billed to the tenant)', () =
     it('a pending checkout entitles to nothing; the subscription event entitles the tenant and queues a statement', async () =>
     {
         const h = await WithAcmeTenant()
-        await h.Service.RecordCheckout('acme', 'team', { TransactionId: LedgerFixtures.TransactionId, CheckoutUrl: null, PaddleCustomerId: null })
+        await h.Service.RecordCheckout('acme', 'acme', 'team', { TransactionId: LedgerFixtures.TransactionId, CheckoutUrl: null, PaddleCustomerId: null })
         let detail = await h.Service.Detail('acme')
         assert.equal(detail.Tenants[0]?.Subscription?.State, SubscriptionState.Pending)
         assert.equal(detail.Tenants[0]?.Entitlement, null)
@@ -136,6 +136,19 @@ describe('LedgerService: subscriptions from Paddle (billed to the tenant)', () =
         const h = await WithAcmeTenant()
         assert.equal(await h.Service.ApplySubscription(LedgerFixtures.Update({ ClientIdHint: 'acme', PlanIdHint: 'team' })), 'acme')
         assert.equal(await h.Service.ApplySubscription(LedgerFixtures.Update({ EventId: 'evt_01hv8x2acma5gqae5bh2ksxhr9', ClientIdHint: 'nobody' })), 'acme')
+    })
+
+    it('bills a new subscription to the tenant its custom data names; a foreign or unknown tenant falls back to primary', async () =>
+    {
+        const h = await WithAcmeTenant()
+        await h.Service.RegisterTenant('acme', 'acme-eu', 'Acme EU')
+        assert.equal(await h.Service.ApplySubscription(LedgerFixtures.Update({ ClientIdHint: 'acme', PlanIdHint: 'team', TenantIdHint: 'acme-eu' })), 'acme')
+        const tenants = (await h.Service.Detail('acme')).Tenants
+        assert.equal(tenants.find(t => t.Tenant.TenantId === 'acme-eu')?.Subscription?.State, SubscriptionState.Active)
+        assert.equal(tenants.find(t => t.Tenant.TenantId === 'acme')?.Subscription, null)
+        // A tenant hint that is not this client's is ignored: a fresh subscription falls back to the primary tenant.
+        assert.equal(await h.Service.ApplySubscription(LedgerFixtures.Update({ EventId: 'evt_01hv8x2acma5gqae5bh2ksxhra', PaddleSubscriptionId: 'sub_01hv8x29kz0t586xy6zn1a62ff', ClientIdHint: 'acme', PlanIdHint: 'team', TenantIdHint: 'nobody' })), 'acme')
+        assert.equal((await h.Service.Detail('acme')).Tenants.find(t => t.Tenant.TenantId === 'acme')?.Subscription?.State, SubscriptionState.Active)
     })
 
     it('ignores a redelivered event, an older event and a subscription of nobody', async () =>

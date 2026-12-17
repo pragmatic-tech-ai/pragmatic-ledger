@@ -45,13 +45,13 @@ export class FakeBilling implements IBillingProvider
     {
     }
 
-    public async StartCheckout(clientId: string, planId: string, priceId: string, paddleCustomerId: string | null): Promise<CheckoutStarted>
+    public async StartCheckout(clientId: string, tenantId: string, planId: string, priceId: string, paddleCustomerId: string | null): Promise<CheckoutStarted>
     {
         if (this.Fail)
         {
             throw new Error('billing down')
         }
-        this.Checkouts.push([clientId, planId, priceId, paddleCustomerId ?? ''].join('|'))
+        this.Checkouts.push([clientId, tenantId, planId, priceId, paddleCustomerId ?? ''].join('|'))
         return this.NextCheckout
     }
 
@@ -94,6 +94,7 @@ export class LedgerFixtures
             CurrentPeriodEnd: new Date('2026-12-20T10:00:00.000Z'),
             CancelsAt: null,
             ClientIdHint: null,
+            TenantIdHint: null,
             PlanIdHint: null,
             TransactionId: null,
             ...overrides,
