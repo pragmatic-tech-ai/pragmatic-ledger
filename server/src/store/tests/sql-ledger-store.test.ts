@@ -2,7 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { SqlTestSessions } from '@pragmatic-tech-ai/pragmatic-realm-adapters/testing'
 import { SqlMigrationRunner } from '@pragmatic-tech-ai/pragmatic-realm-adapters'
-import { CentralLoginSubject, ClientKind, EntitlementLimits, EntitlementState } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { CentralLoginSubject, ClientKind, EntitlementLimits, EntitlementScope, EntitlementState } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { SubscriptionState } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { LedgerMigrations } from '../ledger-migrations.js'
 import { SqlLedgerStore } from '../sql-ledger-store.js'
@@ -10,6 +10,8 @@ import { ClientRecord, CustomerAdminRecord, PersonRecord } from '../../domain/cl
 import { PlanRecord } from '../../domain/plan-record.js'
 import { SubscriptionRecord } from '../../domain/subscription-record.js'
 import { EntitlementRecord, GrantRecord, HoldRecord } from '../../domain/entitlement-record.js'
+import { TenantRecord } from '../../domain/tenant-records.js'
+import { ClientCapRecord, ClientEntitlementRecord, ClientHoldRecord } from '../../domain/client-scope-records.js'
 import { CampaignRecord, InvitationCodeRecord } from '../../domain/campaign-records.js'
 import { PaymentReferenceKind, PaymentReferenceRecord } from '../../domain/payment-reference.js'
 import { OutboxState, StatementOutboxEntry } from '../../domain/statement-outbox-entry.js'
@@ -69,45 +71,81 @@ SqlTestSessions.Describe('SqlLedgerStore', (makeSession, label) =>
             assert.deepEqual((await store.Plans()).map(p => p.PlanId), ['internal', 'team'])
         })
 
-        it('keeps subscriptions, grants, holds and entitlements; lists the clients on a plan', async () =>
+        it('keeps tenants of a client, oldest first', async () =>
         {
             const store = await Open()
-            const sub = new SubscriptionRecord('acme', 'team', SubscriptionState.Active, 'sub_01hv8y5ehszzq0yv20ttx3166y', 'ctm_01hv8wt8nffez4p2t6typn4a5j', 'txn_01hv8wptq8987qeep44cyrewp9', Later, null, At, At)
+            await store.InsertTenant(new TenantRecord('acme-a', 'acme', 'Acme A', Later))
+            await store.InsertTenant(new TenantRecord('acme-b', 'acme', 'Acme B', At))
+            await store.InsertTenant(new TenantRecord('zoe-1', 'zoe', 'Zoe One', At))
+            assert.equal((await store.Tenant('acme-a'))?.ClientId, 'acme')
+            assert.deepEqual((await store.TenantsOf('acme')).map(t => t.TenantId), ['acme-b', 'acme-a'])
+            assert.deepEqual((await store.TenantsOf('zoe')).map(t => t.TenantId), ['zoe-1'])
+            assert.equal(await store.Tenant('nobody'), null)
+        })
+
+        it('keeps subscriptions, grants, holds and entitlements keyed by tenant; lists the tenants on a plan', async () =>
+        {
+            const store = await Open()
+            const sub = new SubscriptionRecord('acme-t', 'acme', 'team', SubscriptionState.Active, 'sub_01hv8y5ehszzq0yv20ttx3166y', 'ctm_01hv8wt8nffez4p2t6typn4a5j', 'txn_01hv8wptq8987qeep44cyrewp9', Later, null, At, At)
             await store.UpsertSubscription(sub)
-            await store.UpsertSubscription(new SubscriptionRecord('acme', 'team', SubscriptionState.PastDue, sub.PaddleSubscriptionId, sub.PaddleCustomerId, sub.PaddleTransactionId, Later, Later, Later, Later))
-            assert.equal((await store.Subscription('acme'))?.State, SubscriptionState.PastDue)
-            assert.equal((await store.SubscriptionByPaddleId('sub_01hv8y5ehszzq0yv20ttx3166y'))?.ClientId, 'acme')
+            await store.UpsertSubscription(new SubscriptionRecord('acme-t', 'acme', 'team', SubscriptionState.PastDue, sub.PaddleSubscriptionId, sub.PaddleCustomerId, sub.PaddleTransactionId, Later, Later, Later, Later))
+            assert.equal((await store.Subscription('acme-t'))?.State, SubscriptionState.PastDue)
+            assert.deepEqual((await store.SubscriptionsOfClient('acme')).map(s => s.TenantId), ['acme-t'])
+            assert.equal((await store.SubscriptionByPaddleId('sub_01hv8y5ehszzq0yv20ttx3166y'))?.TenantId, 'acme-t')
             assert.equal((await store.SubscriptionByTransaction('txn_01hv8wptq8987qeep44cyrewp9'))?.ClientId, 'acme')
-            await store.UpsertGrant(new GrantRecord('pragmatic', 'internal', At))
+            await store.UpsertGrant(new GrantRecord('pragmatic', 'pragmatic', 'internal', At))
             assert.equal((await store.Grant('pragmatic'))?.PlanId, 'internal')
-            await store.UpsertHold(new HoldRecord('acme', 'fraud check', At))
-            assert.equal((await store.Hold('acme'))?.Reason, 'fraud check')
-            await store.DeleteHold('acme')
-            assert.equal(await store.Hold('acme'), null)
-            assert.deepEqual(await store.ClientsOnPlan('team'), ['acme'])
-            assert.deepEqual(await store.ClientsOnPlan('internal'), ['pragmatic'])
-            await store.UpsertEntitlement(new EntitlementRecord('acme', 'team', EntitlementState.Active, EntitlementLimits.Of({ tenants: 1 }), 1, 'k1', At))
-            await store.UpsertEntitlement(new EntitlementRecord('acme', 'team', EntitlementState.Suspended, EntitlementLimits.Of({ tenants: 1 }), 2, 'k2', Later))
-            const entitlement = await store.Entitlement('acme')
+            assert.equal((await store.Grant('pragmatic'))?.ClientId, 'pragmatic')
+            await store.UpsertHold(new HoldRecord('acme-t', 'acme', 'fraud check', At))
+            assert.equal((await store.Hold('acme-t'))?.Reason, 'fraud check')
+            await store.DeleteHold('acme-t')
+            assert.equal(await store.Hold('acme-t'), null)
+            assert.deepEqual(await store.TenantsOnPlan('team'), ['acme-t'])
+            assert.deepEqual(await store.TenantsOnPlan('internal'), ['pragmatic'])
+            await store.UpsertEntitlement(new EntitlementRecord('acme-t', 'acme', 'team', EntitlementState.Active, EntitlementLimits.Of({ hives: 1 }), 1, 'k1', At))
+            await store.UpsertEntitlement(new EntitlementRecord('acme-t', 'acme', 'team', EntitlementState.Suspended, EntitlementLimits.Of({ hives: 1 }), 2, 'k2', Later))
+            const entitlement = await store.Entitlement('acme-t')
             assert.equal(entitlement?.Version, 2)
             assert.equal(entitlement?.State, EntitlementState.Suspended)
             assert.equal((await store.Entitlements()).length, 1)
         })
 
-        it('keeps the statement outbox in order and supersedes older pending statements', async () =>
+        it('keeps the client-scope cap, hold and entitlement', async () =>
         {
             const store = await Open()
-            await store.InsertStatement(new StatementOutboxEntry('acme', 1, '{"v":1}', OutboxState.Pending, At, null, 0, null))
-            await store.InsertStatement(new StatementOutboxEntry('acme', 2, '{"v":2}', OutboxState.Pending, Later, null, 0, null))
-            await assert.rejects(store.InsertStatement(new StatementOutboxEntry('acme', 2, '{}', OutboxState.Pending, Later, null, 0, null)))
-            assert.equal(await store.SupersedeBefore('acme', 2), 1)
-            assert.deepEqual((await store.PendingStatements()).map(s => s.Version), [2])
-            await store.RecordAttempt('acme', 2, 'unavailable')
-            await store.MarkDelivered('acme', 2, Later)
-            const all = await store.StatementsOf('acme')
+            await store.UpsertClientCap(new ClientCapRecord('acme', 3, At))
+            await store.UpsertClientCap(new ClientCapRecord('acme', 5, Later))
+            assert.equal((await store.ClientCap('acme'))?.Tenants, 5)
+            assert.deepEqual(await store.ClientsWithCap(), ['acme'])
+            await store.UpsertClientHold(new ClientHoldRecord('acme', 'account review', At))
+            assert.equal((await store.ClientHold('acme'))?.Reason, 'account review')
+            await store.DeleteClientHold('acme')
+            assert.equal(await store.ClientHold('acme'), null)
+            await store.UpsertClientEntitlement(new ClientEntitlementRecord('acme', EntitlementState.Active, EntitlementLimits.Of({ tenants: 5 }), 1, 'ck1', At))
+            await store.UpsertClientEntitlement(new ClientEntitlementRecord('acme', EntitlementState.Suspended, EntitlementLimits.Of({ tenants: 5 }), 2, 'ck2', Later))
+            const entitlement = await store.ClientEntitlement('acme')
+            assert.equal(entitlement?.Version, 2)
+            assert.equal(entitlement?.State, EntitlementState.Suspended)
+            assert.deepEqual(entitlement?.Limits.ToJson(), { tenants: 5 })
+            assert.equal((await store.ClientEntitlements()).length, 1)
+        })
+
+        it('keeps the statement outbox per scope subject and supersedes older pending statements', async () =>
+        {
+            const store = await Open()
+            await store.InsertStatement(new StatementOutboxEntry(EntitlementScope.Tenant, 'acme-t', 1, '{"v":1}', OutboxState.Pending, At, null, 0, null))
+            await store.InsertStatement(new StatementOutboxEntry(EntitlementScope.Tenant, 'acme-t', 2, '{"v":2}', OutboxState.Pending, Later, null, 0, null))
+            // A client-scope statement of the same id is a different subject: no PK clash with the tenant's v1.
+            await store.InsertStatement(new StatementOutboxEntry(EntitlementScope.Client, 'acme-t', 1, '{"c":1}', OutboxState.Pending, At, null, 0, null))
+            await assert.rejects(store.InsertStatement(new StatementOutboxEntry(EntitlementScope.Tenant, 'acme-t', 2, '{}', OutboxState.Pending, Later, null, 0, null)))
+            assert.equal(await store.SupersedeBefore(EntitlementScope.Tenant, 'acme-t', 2), 1)
+            assert.deepEqual((await store.PendingStatements()).map(s => [s.Scope, s.Version]), [[EntitlementScope.Client, 1], [EntitlementScope.Tenant, 2]])
+            await store.RecordAttempt(EntitlementScope.Tenant, 'acme-t', 2, 'unavailable')
+            await store.MarkDelivered(EntitlementScope.Tenant, 'acme-t', 2, Later)
+            const all = await store.StatementsOf(EntitlementScope.Tenant, 'acme-t')
             assert.deepEqual(all.map(s => [s.Version, s.State, s.Attempts]), [[2, OutboxState.Delivered, 2], [1, OutboxState.Superseded, 0]])
             assert.equal(all[0]?.LastError, 'unavailable')
-            assert.deepEqual(await store.PendingStatements(), [])
+            assert.deepEqual((await store.PendingStatements()).map(s => [s.Scope, s.Version]), [[EntitlementScope.Client, 1]])
         })
 
         it('keeps campaigns and codes; a code is used only while it accepts', async () =>

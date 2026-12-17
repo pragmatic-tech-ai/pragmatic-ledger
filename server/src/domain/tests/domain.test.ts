@@ -20,7 +20,7 @@ class Fixtures
 
     public static Subscription(state: SubscriptionState, planId = 'team'): SubscriptionRecord
     {
-        return new SubscriptionRecord('acme', planId, state, 'sub_01hv8y5ehszzq0yv20ttx3166y', 'ctm_01hv8wt8nffez4p2t6typn4a5j', 'txn_01hv8wptq8987qeep44cyrewp9', null, null, null, At)
+        return new SubscriptionRecord('acme', 'acme', planId, state, 'sub_01hv8y5ehszzq0yv20ttx3166y', 'ctm_01hv8wt8nffez4p2t6typn4a5j', 'txn_01hv8wptq8987qeep44cyrewp9', null, null, null, At)
     }
 }
 
@@ -102,7 +102,7 @@ describe('EntitlementPolicy', () =>
 
     it('an entitlement that loses its basis is kept, suspended', () =>
     {
-        const current = new EntitlementRecord('acme', 'team', EntitlementState.Active, EntitlementLimits.Of({ tenants: 1 }), 3, 'k', At)
+        const current = new EntitlementRecord('acme', 'acme', 'team', EntitlementState.Active, EntitlementLimits.Of({ hives: 1 }), 3, 'k', At)
         const terms = EntitlementPolicy.Derive({ Grant: null, Subscription: null, SubscriptionPlan: null, Held: false, Current: current })
         assert.equal(terms?.State, EntitlementState.Suspended)
         assert.equal(terms?.PlanId, 'team')

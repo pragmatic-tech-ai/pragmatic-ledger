@@ -76,13 +76,16 @@ describe('staff API', () =>
     it('lists clients and shows a client in full', async () =>
     {
         const list = await f.Call(StaffApiPaths.Clients, staff)
-        assert.deepEqual(list.Json.Clients, [{ ClientId: 'pragmatic', Kind: 'organisation', Name: 'Pragmatic', PlanId: 'internal', SubscriptionState: null, EntitlementState: 'active', CreatedAt: '2026-11-20T10:00:00.000Z' }])
+        assert.deepEqual(list.Json.Clients, [{ ClientId: 'pragmatic', Kind: 'organisation', Name: 'Pragmatic', TenantCount: 1, Cap: 1000, EntitlementState: 'active', CreatedAt: '2026-11-20T10:00:00.000Z' }])
         const detail = await f.Call('/api/ledger/clients/pragmatic', staff)
         assert.equal(detail.Status, 200)
-        const entitlement = detail.Json.Entitlement as Record<string, unknown>
+        const tenant = (detail.Json.Tenants as Record<string, unknown>[])[0] as Record<string, unknown>
+        assert.equal(tenant.TenantId, 'pragmatic')
+        const entitlement = tenant.Entitlement as Record<string, unknown>
         assert.equal(entitlement.Granted, true)
         assert.equal(entitlement.Hold, false)
-        assert.deepEqual(detail.Json.Statements, [])
+        assert.deepEqual(tenant.Statements, [])
+        assert.deepEqual(detail.Json.ClientStatements, [])
         assert.equal((await f.Call('/api/ledger/clients/nobody', staff)).Json.code, 'unknown-client')
     })
 
@@ -95,17 +98,20 @@ describe('staff API', () =>
         const withPerson = await f.Call('/api/ledger/clients/kim-lee/people', staff, { Name: 'Kim', Email: 'kim@lee.dev', Role: 'owner' })
         const personId = ((withPerson.Json.People as Record<string, string>[])[0] as Record<string, string>).PersonId
         await f.Call('/api/ledger/clients/kim-lee/people/' + personId + '/remove', staff, {})
-        const granted = await f.Call('/api/ledger/clients/kim-lee/grant', staff, { PlanId: 'internal' })
-        assert.equal((granted.Json.Statements as unknown[]).length, 1)
+        await f.Harness.Service.RegisterTenant('kim-lee', 'kim-shop', 'Kim Shop')
+        const granted = await f.Call('/api/ledger/clients/kim-lee/grant', staff, { TenantId: 'kim-shop', PlanId: 'internal' })
+        const grantedTenant = (granted.Json.Tenants as Record<string, unknown>[]).find(t => t.TenantId === 'kim-shop') as Record<string, unknown>
+        assert.equal((grantedTenant.Statements as unknown[]).length, 1)
         const held = await f.Call('/api/ledger/clients/kim-lee/hold', staff, { Reason: 'review' })
-        assert.equal((held.Json.Entitlement as Record<string, unknown>).State, 'suspended')
-        assert.equal((held.Json.Entitlement as Record<string, unknown>).HoldReason, 'review')
+        assert.equal(held.Json.Hold, true)
+        assert.equal(held.Json.HoldReason, 'review')
+        assert.equal((held.Json.ClientEntitlement as Record<string, unknown>).State, 'suspended')
         const released = await f.Call('/api/ledger/clients/kim-lee/release', staff, {})
-        assert.equal((released.Json.Entitlement as Record<string, unknown>).State, 'active')
+        assert.equal((released.Json.ClientEntitlement as Record<string, unknown>).State, 'active')
         const removed = await f.Call('/api/ledger/clients/kim-lee/admins/remove', staff, { Issuer: LedgerFixtures.Issuer, Subject: 'u7' })
         assert.deepEqual(removed.Json.Admins, [])
         assert.deepEqual(removed.Json.People, [])
-        assert.equal((await f.Call('/api/ledger/clients/kim-lee/grant', staff, { PlanId: 'team' })).Json.code, 'plan-purchasable')
+        assert.equal((await f.Call('/api/ledger/clients/kim-lee/grant', staff, { TenantId: 'kim-shop', PlanId: 'team' })).Json.code, 'plan-purchasable')
     })
 
     it('reads strictly: unknown members and bad values are 400 invalid-request naming the member', async () =>
@@ -141,7 +147,7 @@ describe('staff API', () =>
     {
         await f.Call('/api/ledger/clients/pragmatic/people', staff, { Name: 'Ann', Email: 'ann@pragmatic-tech.ai', Role: '' })
         assert.equal(((await f.Call(StaffApiPaths.People, staff)).Json.People as Record<string, string>[])[0]?.ClientName, 'Pragmatic')
-        assert.deepEqual((await f.Call(StaffApiPaths.Entitlements, staff)).Json.Entitlements, [{ ClientId: 'pragmatic', ClientName: 'Pragmatic', PlanId: 'internal', State: 'active', Version: 1, Delivered: false }])
+        assert.deepEqual((await f.Call(StaffApiPaths.Entitlements, staff)).Json.Entitlements, [{ TenantId: 'pragmatic', ClientId: 'pragmatic', ClientName: 'Pragmatic', PlanId: 'internal', State: 'active', Version: 1, Delivered: false }])
         const entries = (await f.Call(StaffApiPaths.Audit, staff)).Json.Entries as Record<string, unknown>[]
         assert.equal(entries[0]?.Actor, 'ann@pragmatic-tech.ai')
         assert.equal(entries[0]?.Target, '/api/ledger/clients/pragmatic/people')
@@ -155,7 +161,7 @@ describe('staff API', () =>
         assert.equal(campaign.Json.error, 'body.CampaignId: use lowercase letters, digits and hyphens, starting and ending with a letter or digit (at most 63 characters), e.g. spring-2027')
         const plan = await f.Call(StaffApiPaths.Plans, staff, { PlanId: 'Gold_Plan', Name: 'Gold', Description: '', Limits: {}, PaddlePriceId: null, Offered: false })
         assert.match(String(plan.Json.error), /^body\.PlanId: use lowercase letters, digits and hyphens/)
-        const grant = await f.Call('/api/ledger/clients/pragmatic/grant', staff, { PlanId: 'Internal' })
+        const grant = await f.Call('/api/ledger/clients/pragmatic/grant', staff, { TenantId: 'pragmatic', PlanId: 'Internal' })
         assert.match(String(grant.Json.error), /^body\.PlanId: use lowercase letters/)
         await f.Call(StaffApiPaths.Campaigns, staff, { CampaignId: 'launch', Name: 'Launch' })
         const code = await f.Call('/api/ledger/campaigns/launch/codes', staff, { Code: 'NOT OK', MaxUses: null, ExpiresAt: null })

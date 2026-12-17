@@ -2,27 +2,27 @@ import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { AppHost, AppHostConfig, ProblemMapper, RouteTable } from '@pragmatic-tech-ai/pragmatic-app-host'
-import { ClientKind, EntitlementDeliveryError, EntitlementReceiver, EntitlementSender, EntitlementsLink, EntitlementState, EntitlementStatement } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
-import type { EntitlementReceipt, IEntitlementSink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import { ClientKind, EntitlementDeliveryError, EntitlementReceiver, EntitlementSender, EntitlementScope, EntitlementsLink, EntitlementState, EntitlementStatements } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
+import type { EntitlementReceipt, EntitlementStatement, IEntitlementSink } from '@pragmatic-tech-ai/pragmatic-entitlements-contract'
 import { InternalApiCredential } from '@pragmatic-tech-ai/pragmatic-app-host'
 import { RegisterClientRequest } from '@pragmatic-tech-ai/pragmatic-ledger-contract'
 import { EntitlementDispatcher, type IStatementSender } from '../entitlement-dispatcher.js'
 import { OutboxState } from '../../domain/statement-outbox-entry.js'
 import { LedgerFixtures, LedgerHarness, TestClock } from '../../tests/support/ledger-harness.js'
 
-/** The platform admin console's side, as the contract's receiver over an in-memory sink. */
+/** The platform admin console's side, as the contract's receiver over an in-memory sink, keyed by statement subject. */
 class ConsoleSink implements IEntitlementSink
 {
     public readonly Held = new Map<string, EntitlementStatement>()
 
-    public async CurrentVersion(clientId: string): Promise<number | undefined>
+    public async CurrentVersion(subject: string): Promise<number | undefined>
     {
-        return this.Held.get(clientId)?.Version
+        return this.Held.get(subject)?.Version
     }
 
     public async Apply(statement: EntitlementStatement): Promise<void>
     {
-        this.Held.set(statement.ClientId, statement)
+        this.Held.set(statement.Subject, statement)
     }
 }
 
@@ -43,6 +43,7 @@ class SlowRefusal implements IStatementSender
 describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
 {
     const secret = randomBytes(32)
+    const TenantSubject = 'tenant:acme'
     let sink: ConsoleSink
     let host: AppHost
     let port: number
@@ -62,21 +63,22 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
         h = await (await LedgerHarness.Create()).WithTeamPlan()
         logs = []
         await h.Service.RegisterClient(LedgerFixtures.Customer(), new RegisterClientRequest(ClientKind.Organisation, 'Acme'))
+        await h.Service.RegisterTenant('acme', 'acme', 'Acme')
         await h.Service.ApplySubscription(LedgerFixtures.Update({ ClientIdHint: 'acme' }))
     })
 
     afterEach(async () => await host.Close())
 
-    it('delivers the newest pending statement and marks it delivered', async () =>
+    it('delivers the newest pending statement of a subject and marks it delivered', async () =>
     {
-        await h.Service.Hold('acme', 'review')
+        await h.Service.HoldTenant('acme', 'review')
         const result = await Dispatcher().Flush()
         assert.equal(result.Delivered, 1)
-        const held = sink.Held.get('acme')
+        const held = sink.Held.get(TenantSubject)
         assert.equal(held?.Version, 2)
         assert.equal(held?.State, EntitlementState.Suspended)
         assert.deepEqual(held?.Admins.map(a => a.Subject), ['u1'])
-        const statements = await h.Store.StatementsOf('acme')
+        const statements = await h.Store.StatementsOf(EntitlementScope.Tenant, 'acme')
         assert.deepEqual(statements.map(s => [s.Version, s.State]), [[2, OutboxState.Delivered], [1, OutboxState.Superseded]])
         assert.equal((await h.Service.Entitlements())[0]?.Delivered, true)
         assert.equal((await Dispatcher().Flush()).Delivered, 0)
@@ -85,7 +87,7 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
     it('a duplicate or stale receipt still counts as delivered', async () =>
     {
         const statement = (await h.Store.PendingStatements())[0]
-        await sink.Apply(EntitlementStatement.Parse(JSON.parse(statement?.StatementJson ?? '{}')))
+        await sink.Apply(EntitlementStatements.Parse(JSON.parse(statement?.StatementJson ?? '{}')))
         assert.equal((await Dispatcher().Flush()).Delivered, 1)
         assert.deepEqual(await h.Store.PendingStatements(), [])
     })
@@ -98,7 +100,7 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
         let entry = (await h.Store.PendingStatements())[0]
         assert.equal(entry?.LastError, 'unavailable')
         assert.equal(entry?.Attempts, 1)
-        assert.ok(logs[0]?.includes('acme v1 unavailable'))
+        assert.ok(logs[0]?.includes('tenant:acme v1 unavailable'))
 
         await host.Listen(port, '127.0.0.1')
         const refused = await Dispatcher(randomBytes(32)).Flush()
@@ -107,7 +109,7 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
         assert.equal(entry?.LastError, 'unauthorized')
 
         assert.equal((await Dispatcher().Flush()).Delivered, 1)
-        assert.equal(sink.Held.get('acme')?.Version, 1)
+        assert.equal(sink.Held.get(TenantSubject)?.Version, 1)
     })
 
     it('notifications during a flush run one more flush after it', async () =>
@@ -115,7 +117,7 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
         const dispatcher = Dispatcher()
         const first = dispatcher.Flush()
         dispatcher.Notify()
-        await h.Service.Release('acme')
+        await h.Service.HoldTenant('acme', 'review')
         await first
         await dispatcher.Flush()
         assert.deepEqual(await h.Store.PendingStatements(), [])
@@ -127,7 +129,7 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
         const dispatcher = new EntitlementDispatcher(h.Store, new EntitlementSender('http://127.0.0.1:' + port, InternalApiCredential.FromSecret(secret, EntitlementsLink.CredentialLabel), 2000), line => logs.push(line), () => clock.Now())
         assert.equal((await dispatcher.Flush()).Failed, 1)
         assert.equal(logs.length, 1)
-        assert.ok(logs[0]?.includes('acme v1 unavailable, next attempt in 30 s'))
+        assert.ok(logs[0]?.includes('tenant:acme v1 unavailable, next attempt in 30 s'))
         const early = await dispatcher.Flush()
         assert.deepEqual([early.Delivered, early.Failed, early.Deferred], [0, 0, 1])
         assert.equal(logs.length, 1)
@@ -141,9 +143,9 @@ describe('EntitlementDispatcher -> EntitlementReceiver (on an AppHost)', () =>
         clock.Advance(30_000)
         assert.equal((await dispatcher.Flush()).Failed, 1)
 
-        await h.Service.Hold('acme', 'review')
+        await h.Service.HoldTenant('acme', 'review')
         assert.equal((await dispatcher.Flush()).Failed, 1)
-        assert.ok(logs[logs.length - 1]?.includes('acme v2 unavailable, next attempt in 30 s'))
+        assert.ok(logs[logs.length - 1]?.includes('tenant:acme v2 unavailable, next attempt in 30 s'))
         assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 20].map(n => EntitlementDispatcher.RetryDelayMs(n)),
             [30_000, 60_000, 120_000, 240_000, 480_000, 960_000, 1_800_000, 1_800_000, 1_800_000])
 

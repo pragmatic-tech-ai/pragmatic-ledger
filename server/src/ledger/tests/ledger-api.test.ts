@@ -87,6 +87,7 @@ describe('ledger internal API (cabinet -> ledger) end to end', () =>
         const token = await f.Token()
         await Expect.Code(f.Client.StartCheckout(token, new StartCheckoutRequest('team')), LedgerErrorCode.NoClient)
         await f.Client.RegisterClient(token, new RegisterClientRequest(ClientKind.Organisation, 'Acme'))
+        await f.Harness.Service.RegisterTenant('acme', 'acme', 'Acme')
         await Expect.Code(f.Client.StartCheckout(token, new StartCheckoutRequest('gold')), LedgerErrorCode.UnknownPlan)
         await Expect.Code(f.Client.StartCheckout(token, new StartCheckoutRequest('internal')), LedgerErrorCode.PlanNotPurchasable)
         const reference = await f.Client.StartCheckout(token, new StartCheckoutRequest('team'))
@@ -102,6 +103,7 @@ describe('ledger internal API (cabinet -> ledger) end to end', () =>
     {
         const token = await f.Token()
         await f.Client.RegisterClient(token, new RegisterClientRequest(ClientKind.Organisation, 'Acme'))
+        await f.Harness.Service.RegisterTenant('acme', 'acme', 'Acme')
         await Expect.Code(f.Client.CancelSubscription(token), LedgerErrorCode.NoSubscription)
         await f.Harness.Service.ApplySubscription(LedgerFixtures.Update({ ClientIdHint: 'acme' }))
         f.Harness.Clock.Advance(3_600_000)
