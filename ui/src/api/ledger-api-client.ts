@@ -62,6 +62,7 @@ export class LedgerApiClient extends AppSessionClient
     private static readonly GrantSegment = '/grant'
     private static readonly HoldSegment = '/hold'
     private static readonly ReleaseSegment = '/release'
+    private static readonly TenantsSegment = '/tenants'
     private static readonly CodesSegment = '/codes'
 
     public constructor(config: AppShellConfig, fetcher?: FetchFunction)
@@ -112,11 +113,13 @@ export class LedgerApiClient extends AppSessionClient
             + LedgerApiClient.Slash + encodeURIComponent(personId) + LedgerApiClient.RemoveSegment, {})
     }
 
-    public async GrantPlan(clientId: string, planId: string): Promise<ClientDetail>
+    // Grants a plan to one tenant of the client (a plan not offered for purchase).
+    public async GrantPlan(clientId: string, tenantId: string, planId: string): Promise<ClientDetail>
     {
-        return this.PostDetail(LedgerApiClient.ClientRoute(clientId) + LedgerApiClient.GrantSegment, { PlanId: planId })
+        return this.PostDetail(LedgerApiClient.ClientRoute(clientId) + LedgerApiClient.GrantSegment, { TenantId: tenantId, PlanId: planId })
     }
 
+    // Holds the whole client account (the kill switch that suspends every tenant).
     public async Hold(clientId: string, reason: string): Promise<ClientDetail>
     {
         return this.PostDetail(LedgerApiClient.ClientRoute(clientId) + LedgerApiClient.HoldSegment, { Reason: reason })
@@ -125,6 +128,17 @@ export class LedgerApiClient extends AppSessionClient
     public async Release(clientId: string): Promise<ClientDetail>
     {
         return this.PostDetail(LedgerApiClient.ClientRoute(clientId) + LedgerApiClient.ReleaseSegment, {})
+    }
+
+    // Holds one tenant of the client, suspending that tenant alone.
+    public async HoldTenant(clientId: string, tenantId: string, reason: string): Promise<ClientDetail>
+    {
+        return this.PostDetail(LedgerApiClient.TenantRoute(clientId, tenantId) + LedgerApiClient.HoldSegment, { Reason: reason })
+    }
+
+    public async ReleaseTenant(clientId: string, tenantId: string): Promise<ClientDetail>
+    {
+        return this.PostDetail(LedgerApiClient.TenantRoute(clientId, tenantId) + LedgerApiClient.ReleaseSegment, {})
     }
 
     public async ListPeople(): Promise<PersonRow[]>
@@ -249,5 +263,10 @@ export class LedgerApiClient extends AppSessionClient
     private static ClientRoute(clientId: string): string
     {
         return LedgerApiClient.ClientsRoute + LedgerApiClient.Slash + encodeURIComponent(clientId)
+    }
+
+    private static TenantRoute(clientId: string, tenantId: string): string
+    {
+        return LedgerApiClient.ClientRoute(clientId) + LedgerApiClient.TenantsSegment + LedgerApiClient.Slash + encodeURIComponent(tenantId)
     }
 }

@@ -39,8 +39,8 @@ describe('Clients list', () =>
         const fx = new ClientsFixture()
         fx.Server.Ok('GET', '/api/ledger/clients', {
             Clients: [
-                { ClientId: 'acme', Kind: 'organisation', Name: 'Acme', PlanId: 'team', SubscriptionState: 'past-due', EntitlementState: 'suspended', CreatedAt: '2026-11-01T10:30:00Z' },
-                { ClientId: 'jo', Kind: 'person', Name: 'Jo', PlanId: null, SubscriptionState: null, EntitlementState: null, CreatedAt: '2026-11-02T00:00:00Z' },
+                { ClientId: 'acme', Kind: 'organisation', Name: 'Acme', TenantCount: 3, Cap: 5, EntitlementState: 'suspended', CreatedAt: '2026-11-01T10:30:00Z' },
+                { ClientId: 'jo', Kind: 'person', Name: 'Jo', TenantCount: 0, Cap: null, EntitlementState: null, CreatedAt: '2026-11-02T00:00:00Z' },
             ],
         })
         const page = await fx.List()
@@ -48,14 +48,15 @@ describe('Clients list', () =>
         assert.equal(page.Rows.Count, 2)
         const acme = page.Rows.Get(0)
         assert.equal(acme?.KindLabel, 'Organisation')
-        assert.equal(acme?.PlanLabel, 'team')
-        assert.equal(acme?.SubscriptionLabel, 'Past due')
-        assert.equal(acme?.EntitlementLabel, 'Suspended')
+        assert.equal(acme?.TenantCountText, '3')
+        assert.equal(acme?.CapLabel, '5')
+        assert.equal(acme?.StateLabel, 'Suspended')
         assert.equal(acme?.CreatedLabel, '2026-11-01 10:30')
         const jo = page.Rows.Get(1)
         assert.equal(jo?.KindLabel, 'Person')
-        assert.equal(jo?.PlanLabel, '-')
-        assert.equal(jo?.SubscriptionLabel, '-')
+        assert.equal(jo?.TenantCountText, '0')
+        assert.equal(jo?.CapLabel, '-')
+        assert.equal(jo?.StateLabel, '-')
     })
 
     it('no clients -> Empty', async () =>
@@ -79,7 +80,7 @@ describe('Clients list', () =>
     it('Open presents the client detail', async () =>
     {
         const fx = new ClientsFixture()
-        fx.Server.Ok('GET', '/api/ledger/clients', { Clients: [{ ClientId: 'acme', Kind: 'organisation', Name: 'Acme', PlanId: null, SubscriptionState: null, EntitlementState: null, CreatedAt: '2026-11-01T00:00:00Z' }] })
+        fx.Server.Ok('GET', '/api/ledger/clients', { Clients: [{ ClientId: 'acme', Kind: 'organisation', Name: 'Acme', TenantCount: 1, Cap: null, EntitlementState: null, CreatedAt: '2026-11-01T00:00:00Z' }] })
         const page = await fx.List()
         page.Rows.Get(0)?.OpenCommand.Execute()
         const detail = fx.Host.Presented[0]
@@ -136,7 +137,7 @@ describe('Clients list', () =>
 
 describe('Client detail', () =>
 {
-    it('shows profile, admins, people, subscription, entitlement, statements and payment references', async () =>
+    it('shows profile, admins, people, the client account, each tenant, statements and payment references', async () =>
     {
         const fx = new ClientsFixture()
         const page = await fx.Detail()
@@ -147,16 +148,30 @@ describe('Client detail', () =>
         assert.equal(page.InvitationLabel, 'EARLY')
         assert.equal(page.Admins.Get(0)?.Email, 'ann@acme.test')
         assert.equal(page.People.Get(0)?.Role, 'billing')
-        assert.equal(page.HasSubscription, true)
-        assert.equal(page.SubscriptionStateLabel, 'Past due')
-        assert.equal(page.PaddleSubscriptionId, 'sub_1')
-        assert.equal(page.PaddleTransactionId, '-')
-        assert.equal(page.CurrentPeriodEndLabel, '2026-12-01 00:00')
-        assert.equal(page.EntitlementLimitsText, 'projects=10, seats=5')
-        assert.equal(page.EntitlementVersionText, '3')
+        // The client account: cap, state and client-scope limits/statements.
+        assert.equal(page.CapLabel, '5')
+        assert.equal(page.HasClientEntitlement, true)
+        assert.equal(page.ClientStateLabel, 'Active')
+        assert.equal(page.ClientLimitsText, 'tenants=5')
+        assert.equal(page.ClientVersionText, '2')
+        assert.equal(page.IsOnHold, false)
         assert.equal(page.HoldLabel, 'Not on hold')
-        assert.equal(page.GrantLabel, 'From the subscription')
-        assert.equal(page.Statements.Get(0)?.DeliveredLabel, '2026-11-02 00:01')
+        assert.equal(page.ClientStatements.Get(0)?.DeliveredLabel, '2026-11-02 00:01')
+        // The tenant: its own subscription and entitlement.
+        assert.equal(page.HasTenants, true)
+        const tenant = page.Tenants.Get(0)
+        assert.equal(tenant?.Name, 'Acme Main')
+        assert.equal(tenant?.TenantId, 'acme-main')
+        assert.equal(tenant?.HasSubscription, true)
+        assert.equal(tenant?.SubscriptionStateLabel, 'Past due')
+        assert.equal(tenant?.PaddleSubscriptionId, 'sub_1')
+        assert.equal(tenant?.PaddleTransactionId, '-')
+        assert.equal(tenant?.CurrentPeriodEndLabel, '2026-12-01 00:00')
+        assert.equal(tenant?.EntitlementLimitsText, 'hives=5, verified-domains=10')
+        assert.equal(tenant?.EntitlementVersionText, '3')
+        assert.equal(tenant?.HoldLabel, 'Not on hold')
+        assert.equal(tenant?.GrantLabel, 'From the subscription')
+        assert.equal(tenant?.Statements.Get(0)?.DeliveredLabel, '2026-11-02 00:01')
         assert.equal(page.PaymentReferences.Get(0)?.KindLabel, 'Customer')
         assert.equal(page.PaymentReferences.Get(0)?.EventLabel, 'customer.created')
     })
@@ -167,20 +182,22 @@ describe('Client detail', () =>
         const page = await fx.Detail(Samples.Detail())
         assert.equal(page.HasNoAdmins, true)
         assert.equal(page.HasNoPeople, true)
-        assert.equal(page.HasNoSubscription, true)
-        assert.equal(page.HasNoEntitlement, true)
-        assert.equal(page.HasNoStatements, true)
+        assert.equal(page.HasNoTenants, true)
+        assert.equal(page.HasNoClientEntitlement, true)
+        assert.equal(page.HasNoClientStatements, true)
         assert.equal(page.HasNoPaymentReferences, true)
-        assert.equal(page.EntitlementLimitsText, '-')
+        assert.equal(page.CapLabel, '-')
+        assert.equal(page.ClientLimitsText, '-')
     })
 
-    it('offers only the plans not offered for purchase to grant', async () =>
+    it('offers only the plans not offered for purchase to grant each tenant', async () =>
     {
         const fx = new ClientsFixture()
         const page = await fx.Detail()
-        assert.deepEqual(page.GrantPlans.ToArray().map(o => o.Value), ['partner'])
-        assert.equal(page.SelectedGrantPlan?.Label, 'Partner')
-        assert.equal(page.HasGrantPlans, true)
+        const tenant = page.Tenants.Get(0)
+        assert.deepEqual(tenant?.GrantPlans.ToArray().map(o => o.Value), ['partner'])
+        assert.equal(tenant?.SelectedGrantPlan?.Label, 'Partner')
+        assert.equal(tenant?.HasGrantPlans, true)
     })
 
     it('Add administrator posts the three fields, shows the answer and clears the form', async () =>
@@ -290,24 +307,25 @@ describe('Client detail', () =>
         assert.equal(page.People.Count, 0)
     })
 
-    it('Hold needs a reason; with one it holds, and Release releases', async () =>
+    it('the account Hold needs a reason; with one it holds the whole client, and Release releases', async () =>
     {
         const fx = new ClientsFixture()
         const page = await fx.Detail()
         page.HoldCommand.Execute()
         await Tick.Settle()
         assert.equal(page.CommandErrorText, 'Enter the reason for the hold.')
-        const held = Samples.FullDetail()
+        const full = Samples.FullDetail()
+        const held = { ...full, Hold: true, HoldReason: 'unpaid', ClientEntitlement: { ...full.ClientEntitlement!, State: 'suspended' as never } }
         fx.Server
-            .Ok('POST', '/api/ledger/clients/acme/hold', { ...held, Entitlement: { ...held.Entitlement, Hold: true, HoldReason: 'unpaid', State: 'suspended' } })
-            .Ok('POST', '/api/ledger/clients/acme/release', held)
+            .Ok('POST', '/api/ledger/clients/acme/hold', held)
+            .Ok('POST', '/api/ledger/clients/acme/release', full)
         page.HoldReason = 'unpaid'
         page.HoldCommand.Execute()
         await Tick.Settle()
         assert.deepEqual(fx.Server.LastPost?.Body, { Reason: 'unpaid' })
         assert.equal(page.IsOnHold, true)
         assert.equal(page.HoldLabel, 'On hold: unpaid')
-        assert.equal(page.EntitlementStateLabel, 'Suspended')
+        assert.equal(page.ClientStateLabel, 'Suspended')
         assert.equal(page.HoldReason, '')
         page.ReleaseCommand.Execute()
         await Tick.Settle()
@@ -315,17 +333,50 @@ describe('Client detail', () =>
         assert.equal(page.IsOnHold, false)
     })
 
-    it('Grant posts the chosen plan', async () =>
+    it('a tenant Hold needs a reason; with one it holds that tenant alone, and Release releases', async () =>
     {
         const fx = new ClientsFixture()
         const page = await fx.Detail()
-        const granted = Samples.FullDetail()
-        fx.Server.Ok('POST', '/api/ledger/clients/acme/grant', { ...granted, Entitlement: { ...granted.Entitlement, PlanId: 'partner', Granted: true } })
-        page.GrantCommand.Execute()
+        const first = page.Tenants.Get(0)
+        first?.HoldCommand.Execute()
         await Tick.Settle()
-        assert.deepEqual(fx.Server.LastPost?.Body, { PlanId: 'partner' })
-        assert.equal(page.EntitlementPlan, 'partner')
-        assert.equal(page.GrantLabel, 'Granted by staff')
+        assert.equal(page.CommandErrorText, 'Enter the reason for the hold.')
+        const full = Samples.FullDetail()
+        const heldTenant = Samples.Tenant({ Entitlement: { ...full.Tenants[0]!.Entitlement!, Hold: true, HoldReason: 'abuse', State: 'suspended' as never } })
+        fx.Server
+            .Ok('POST', '/api/ledger/clients/acme/tenants/acme-main/hold', { ...full, Tenants: [heldTenant] })
+            .Ok('POST', '/api/ledger/clients/acme/tenants/acme-main/release', full)
+        if (first !== undefined)
+        {
+            first.HoldReason = 'abuse'
+        }
+        first?.HoldCommand.Execute()
+        await Tick.Settle()
+        assert.deepEqual(fx.Server.LastPost?.Body, { Reason: 'abuse' })
+        assert.equal(fx.Server.LastPost?.Path, '/api/ledger/clients/acme/tenants/acme-main/hold')
+        assert.equal(page.Tenants.Get(0)?.IsOnHold, true)
+        assert.equal(page.Tenants.Get(0)?.HoldLabel, 'On hold: abuse')
+        assert.equal(page.Tenants.Get(0)?.EntitlementStateLabel, 'Suspended')
+        assert.equal(page.IsOnHold, false, 'the client account itself is not held')
+        page.Tenants.Get(0)?.ReleaseCommand.Execute()
+        await Tick.Settle()
+        assert.deepEqual(fx.Server.LastPost?.Body, {})
+        assert.equal(fx.Server.LastPost?.Path, '/api/ledger/clients/acme/tenants/acme-main/release')
+        assert.equal(page.Tenants.Get(0)?.IsOnHold, false)
+    })
+
+    it('Grant posts the chosen plan for the tenant', async () =>
+    {
+        const fx = new ClientsFixture()
+        const page = await fx.Detail()
+        const full = Samples.FullDetail()
+        const grantedTenant = Samples.Tenant({ Entitlement: { ...full.Tenants[0]!.Entitlement!, PlanId: 'partner', Granted: true } })
+        fx.Server.Ok('POST', '/api/ledger/clients/acme/grant', { ...full, Tenants: [grantedTenant] })
+        page.Tenants.Get(0)?.GrantCommand.Execute()
+        await Tick.Settle()
+        assert.deepEqual(fx.Server.LastPost?.Body, { TenantId: 'acme-main', PlanId: 'partner' })
+        assert.equal(page.Tenants.Get(0)?.EntitlementPlan, 'partner')
+        assert.equal(page.Tenants.Get(0)?.GrantLabel, 'Granted by staff')
     })
 
     it('a refused mutation shows the server text and keeps the detail', async () =>

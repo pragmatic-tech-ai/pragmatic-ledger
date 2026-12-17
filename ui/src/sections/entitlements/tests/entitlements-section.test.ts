@@ -11,14 +11,15 @@ describe('Entitlements page', () =>
     {
         const server = new FakeLedgerServer().Ok('GET', '/api/ledger/entitlements', {
             Entitlements: [
-                { ClientId: 'acme', ClientName: 'Acme', PlanId: 'team', State: 'active', Version: 3, Delivered: true },
-                { ClientId: 'jo', ClientName: 'Jo', PlanId: 'solo', State: 'suspended', Version: 1, Delivered: false },
+                { TenantId: 'acme-main', ClientId: 'acme', ClientName: 'Acme', PlanId: 'team', State: 'active', Version: 3, Delivered: true },
+                { TenantId: 'jo-shop', ClientId: 'jo', ClientName: 'Jo', PlanId: 'solo', State: 'suspended', Version: 1, Delivered: false },
             ],
         })
         const host = new TestPageHost(server)
         const page = new EntitlementsPageViewModel(host)
         await page.Refresh()
         assert.equal(page.State, PageState.Populated)
+        assert.equal(page.Rows.Get(0)?.TenantId, 'acme-main')
         assert.equal(page.Rows.Get(0)?.DeliveredLabel, 'yes')
         assert.equal(page.Rows.Get(0)?.VersionText, '3')
         assert.equal(page.Rows.Get(1)?.StateLabel, 'Suspended')

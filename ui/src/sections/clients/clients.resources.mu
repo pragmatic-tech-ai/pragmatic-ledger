@@ -12,6 +12,7 @@ import ClientDetailPageViewModel from "./client-detail-page-view-model.js"
 import AdminRowViewModel from "./client-detail-page-view-model.js"
 import PendingAdminRowViewModel from "./client-detail-page-view-model.js"
 import PersonRowViewModel from "./client-detail-page-view-model.js"
+import TenantRowViewModel from "./client-detail-page-view-model.js"
 import PaymentReferenceRowViewModel from "./client-detail-page-view-model.js"
 import StatementRowViewModel from "./client-detail-page-view-model.js"
 
@@ -67,9 +68,9 @@ resources ClientsResources {
                         }
                         TextBlock [ Grid.Column = 0, Text = "Client", Style = @LedgerLinkHeader ]
                         TextBlock [ Grid.Column = 1, Text = "Kind", Style = @LedgerHeader ]
-                        TextBlock [ Grid.Column = 2, Text = "Plan", Style = @LedgerHeader ]
-                        TextBlock [ Grid.Column = 3, Text = "Subscription", Style = @LedgerHeader ]
-                        TextBlock [ Grid.Column = 4, Text = "Entitlement", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 2, Text = "Tenants", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 3, Text = "Cap", Style = @LedgerHeader ]
+                        TextBlock [ Grid.Column = 4, Text = "State", Style = @LedgerHeader ]
                         TextBlock [ Grid.Column = 5, Text = "Created", Style = @LedgerHeader ]
                     }
                     ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $Rows, ItemTemplate = @ClientRowTemplate ]
@@ -92,9 +93,9 @@ resources ClientsResources {
                 TextBlock [ Text = $Name, Style = @UiLabel ]
             }
             TextBlock [ Grid.Column = 1, Text = $KindLabel, Foreground = @Fg1, VerticalAlignment = Center ]
-            TextBlock [ Grid.Column = 2, Text = $PlanLabel, Foreground = @Fg1, VerticalAlignment = Center ]
-            TextBlock [ Grid.Column = 3, Text = $SubscriptionLabel, Foreground = @Fg1, VerticalAlignment = Center ]
-            TextBlock [ Grid.Column = 4, Text = $EntitlementLabel, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 2, Text = $TenantCountText, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 3, Text = $CapLabel, Foreground = @Fg1, VerticalAlignment = Center ]
+            TextBlock [ Grid.Column = 4, Text = $StateLabel, Foreground = @Fg1, VerticalAlignment = Center ]
             TextBlock [ Grid.Column = 5, Text = $CreatedLabel, Foreground = @Fg2, VerticalAlignment = Center ]
         }
     }
@@ -230,12 +231,11 @@ resources ClientsResources {
                         }
                     }
 
-                    // Subscription and Paddle payment references.
+                    // Client account: the tenants cap, the client-scope entitlement and the account-wide hold (the kill switch).
                     Border [ Style = @LedgerCard ] {
                         StackPanel [ Orientation = Vertical ] {
-                            TextBlock [ Text = "Subscription", Style = @LedgerSectionTitle ]
-                            TextBlock [ Text = "No subscription.", Foreground = @Fg2, Visibility = $HasNoSubscription << ToVisibility ]
-                            Grid [ Visibility = $HasSubscription << ToVisibility, Margin = (0,0,0,8) ] {
+                            TextBlock [ Text = "Client account", Style = @LedgerSectionTitle ]
+                            Grid [ Margin = (0,0,0,8) ] {
                                 RowDefinitions {
                                     RowDefinition [ Height = GridLength.Auto ]
                                     RowDefinition [ Height = GridLength.Auto ]
@@ -247,39 +247,58 @@ resources ClientsResources {
                                     ColumnDefinition [ Width = GridLength.Star ]
                                 }
                                 StackPanel [ Grid.Row = 0, Grid.Column = 0, Orientation = Vertical, Margin = (0,0,0,8) ] {
-                                    TextBlock [ Text = "Plan", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $SubscriptionPlan, Foreground = @Fg0 ]
+                                    TextBlock [ Text = "Tenants cap", Style = @LedgerHeader ]
+                                    TextBlock [ Text = $CapLabel, Foreground = @Fg0 ]
                                 }
                                 StackPanel [ Grid.Row = 0, Grid.Column = 1, Orientation = Vertical ] {
                                     TextBlock [ Text = "State", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $SubscriptionStateLabel, Foreground = @Fg0 ]
+                                    TextBlock [ Text = $ClientStateLabel, Foreground = @Fg0 ]
                                 }
                                 StackPanel [ Grid.Row = 0, Grid.Column = 2, Orientation = Vertical ] {
-                                    TextBlock [ Text = "Current period ends", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $CurrentPeriodEndLabel, Foreground = @Fg0 ]
+                                    TextBlock [ Text = "Entitlement version", Style = @LedgerHeader ]
+                                    TextBlock [ Text = $ClientVersionText, Foreground = @Fg0 ]
                                 }
                                 StackPanel [ Grid.Row = 0, Grid.Column = 3, Orientation = Vertical ] {
-                                    TextBlock [ Text = "Cancels at", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $CancelsAtLabel, Foreground = @Fg0 ]
-                                }
-                                StackPanel [ Grid.Row = 1, Grid.Column = 0, Orientation = Vertical ] {
-                                    TextBlock [ Text = "Paddle subscription", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $PaddleSubscriptionId, Style = @Code, Foreground = @Fg0 ]
-                                }
-                                StackPanel [ Grid.Row = 1, Grid.Column = 1, Orientation = Vertical ] {
-                                    TextBlock [ Text = "Paddle customer", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $PaddleCustomerId, Style = @Code, Foreground = @Fg0 ]
-                                }
-                                StackPanel [ Grid.Row = 1, Grid.Column = 2, Orientation = Vertical ] {
-                                    TextBlock [ Text = "Paddle transaction", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $PaddleTransactionId, Style = @Code, Foreground = @Fg0 ]
-                                }
-                                StackPanel [ Grid.Row = 1, Grid.Column = 3, Orientation = Vertical ] {
                                     TextBlock [ Text = "Updated", Style = @LedgerHeader ]
-                                    TextBlock [ Text = $SubscriptionUpdatedLabel, Foreground = @Fg0 ]
+                                    TextBlock [ Text = $ClientUpdatedLabel, Foreground = @Fg0 ]
+                                }
+                                StackPanel [ Grid.Row = 1, Grid.Column = 0, Grid.ColumnSpan = 4, Orientation = Vertical ] {
+                                    TextBlock [ Text = "Client limits", Style = @LedgerHeader ]
+                                    TextBlock [ Text = $ClientLimitsText, Foreground = @Fg0, TextWrapping = Wrap ]
                                 }
                             }
-                            TextBlock [ Text = "Payment references", Style = @UiCaption, Foreground = @Fg1, Margin = (0,8,0,4) ]
+                            TextBlock [ Text = "No client entitlement yet.", Foreground = @Fg2, Visibility = $HasNoClientEntitlement << ToVisibility ]
+                            TextBlock [ Text = "Account hold", Style = @UiCaption, Foreground = @Fg1, Margin = (0,8,0,4) ]
+                            TextBlock [ Text = $HoldLabel, Foreground = @Fg0, TextWrapping = Wrap, Margin = (0,0,0,8) ]
+                            Grid [ Visibility = $IsNotOnHold << ToVisibility ] {
+                                ColumnDefinitions {
+                                    ColumnDefinition [ Width = GridLength.Star ]
+                                    ColumnDefinition [ Width = GridLength.Auto ]
+                                }
+                                TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $HoldReason, Placeholder = "Reason for the account hold", Margin = (0,0,8,0) ]
+                                Button [ Grid.Column = 1, Variant = Danger, Command = $HoldCommand ] {
+                                    TextBlock [ Text = "Hold account" ]
+                                }
+                            }
+                            Button [ Variant = Secondary, Command = $ReleaseCommand, HorizontalAlignment = Left, Visibility = $IsOnHold << ToVisibility ] {
+                                TextBlock [ Text = "Release account hold" ]
+                            }
+                        }
+                    }
+
+                    // Tenants: each with its own plan subscription, entitlement, hold and grant.
+                    Border [ Style = @LedgerCard ] {
+                        StackPanel [ Orientation = Vertical ] {
+                            TextBlock [ Text = "Tenants", Style = @LedgerSectionTitle ]
+                            TextBlock [ Text = "No tenants yet.", Foreground = @Fg2, Visibility = $HasNoTenants << ToVisibility ]
+                            ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $Tenants, ItemTemplate = @TenantRowTemplate, Visibility = $HasTenants << ToVisibility ]
+                        }
+                    }
+
+                    // Paddle payment references (the client's shared Paddle customer).
+                    Border [ Style = @LedgerCard ] {
+                        StackPanel [ Orientation = Vertical ] {
+                            TextBlock [ Text = "Payment references", Style = @LedgerSectionTitle ]
                             TextBlock [ Text = "No payment references.", Foreground = @Fg2, Visibility = $HasNoPaymentReferences << ToVisibility ]
                             StackPanel [ Orientation = Vertical, Visibility = $HasPaymentReferences << ToVisibility ] {
                                 Grid [ Style = @LedgerColumns ] {
@@ -299,88 +318,12 @@ resources ClientsResources {
                         }
                     }
 
-                    // Entitlement.
+                    // Account statement deliveries (client-scope statements).
                     Border [ Style = @LedgerCard ] {
                         StackPanel [ Orientation = Vertical ] {
-                            TextBlock [ Text = "Entitlement", Style = @LedgerSectionTitle ]
-                            TextBlock [ Text = "No entitlement.", Foreground = @Fg2, Visibility = $HasNoEntitlement << ToVisibility ]
-                            StackPanel [ Orientation = Vertical, Visibility = $HasEntitlement << ToVisibility ] {
-                                Grid [ Margin = (0,0,0,8) ] {
-                                    RowDefinitions {
-                                        RowDefinition [ Height = GridLength.Auto ]
-                                        RowDefinition [ Height = GridLength.Auto ]
-                                    }
-                                    ColumnDefinitions {
-                                        ColumnDefinition [ Width = GridLength.Star ]
-                                        ColumnDefinition [ Width = GridLength.Star ]
-                                        ColumnDefinition [ Width = GridLength.Star ]
-                                        ColumnDefinition [ Width = GridLength.Star ]
-                                    }
-                                    StackPanel [ Grid.Row = 0, Grid.Column = 0, Orientation = Vertical, Margin = (0,0,0,8) ] {
-                                        TextBlock [ Text = "Plan", Style = @LedgerHeader ]
-                                        TextBlock [ Text = $EntitlementPlan, Foreground = @Fg0 ]
-                                    }
-                                    StackPanel [ Grid.Row = 0, Grid.Column = 1, Orientation = Vertical ] {
-                                        TextBlock [ Text = "State", Style = @LedgerHeader ]
-                                        TextBlock [ Text = $EntitlementStateLabel, Foreground = @Fg0 ]
-                                    }
-                                    StackPanel [ Grid.Row = 0, Grid.Column = 2, Orientation = Vertical ] {
-                                        TextBlock [ Text = "Version", Style = @LedgerHeader ]
-                                        TextBlock [ Text = $EntitlementVersionText, Foreground = @Fg0 ]
-                                    }
-                                    StackPanel [ Grid.Row = 0, Grid.Column = 3, Orientation = Vertical ] {
-                                        TextBlock [ Text = "Source", Style = @LedgerHeader ]
-                                        TextBlock [ Text = $GrantLabel, Foreground = @Fg0 ]
-                                    }
-                                    StackPanel [ Grid.Row = 1, Grid.Column = 0, Orientation = Vertical ] {
-                                        TextBlock [ Text = "Limits", Style = @LedgerHeader ]
-                                        TextBlock [ Text = $EntitlementLimitsText, Foreground = @Fg0, TextWrapping = Wrap ]
-                                    }
-                                    StackPanel [ Grid.Row = 1, Grid.Column = 1, Orientation = Vertical ] {
-                                        TextBlock [ Text = "Hold", Style = @LedgerHeader ]
-                                        TextBlock [ Text = $HoldLabel, Foreground = @Fg0, TextWrapping = Wrap ]
-                                    }
-                                    StackPanel [ Grid.Row = 1, Grid.Column = 2, Orientation = Vertical ] {
-                                        TextBlock [ Text = "Updated", Style = @LedgerHeader ]
-                                        TextBlock [ Text = $EntitlementUpdatedLabel, Foreground = @Fg0 ]
-                                    }
-                                }
-                                Grid [ Visibility = $IsNotOnHold << ToVisibility, Margin = (0,0,0,8) ] {
-                                    ColumnDefinitions {
-                                        ColumnDefinition [ Width = GridLength.Star ]
-                                        ColumnDefinition [ Width = GridLength.Auto ]
-                                    }
-                                    TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $HoldReason, Placeholder = "Reason for the hold", Margin = (0,0,8,0) ]
-                                    Button [ Grid.Column = 1, Variant = Danger, Command = $HoldCommand ] {
-                                        TextBlock [ Text = "Hold" ]
-                                    }
-                                }
-                                Button [ Variant = Secondary, Command = $ReleaseCommand, HorizontalAlignment = Left, Margin = (0,0,0,8),
-                                         Visibility = $IsOnHold << ToVisibility ] {
-                                    TextBlock [ Text = "Release hold" ]
-                                }
-                            }
-                            TextBlock [ Text = "Grant a plan that is not offered for purchase", Style = @UiCaption, Foreground = @Fg1, Margin = (0,8,0,4) ]
-                            TextBlock [ Text = "No grant-only plans in the catalogue.", Foreground = @Fg2, Visibility = $HasNoGrantPlans << ToVisibility ]
-                            Grid [ Visibility = $HasGrantPlans << ToVisibility ] {
-                                ColumnDefinitions {
-                                    ColumnDefinition [ Width = GridLength.Star ]
-                                    ColumnDefinition [ Width = GridLength.Auto ]
-                                }
-                                ComboBox [ Grid.Column = 0, ItemsSource = $GrantPlans, SelectedItem = $SelectedGrantPlan, Placeholder = "Choose plan", Margin = (0,0,8,0) ]
-                                Button [ Grid.Column = 1, Variant = Secondary, Command = $GrantCommand ] {
-                                    TextBlock [ Text = "Grant plan" ]
-                                }
-                            }
-                        }
-                    }
-
-                    // Statement deliveries.
-                    Border [ Style = @LedgerCard ] {
-                        StackPanel [ Orientation = Vertical ] {
-                            TextBlock [ Text = "Statement deliveries", Style = @LedgerSectionTitle ]
-                            TextBlock [ Text = "No statements yet.", Foreground = @Fg2, Visibility = $HasNoStatements << ToVisibility ]
-                            StackPanel [ Orientation = Vertical, Visibility = $HasStatements << ToVisibility ] {
+                            TextBlock [ Text = "Account statement deliveries", Style = @LedgerSectionTitle ]
+                            TextBlock [ Text = "No statements yet.", Foreground = @Fg2, Visibility = $HasNoClientStatements << ToVisibility ]
+                            StackPanel [ Orientation = Vertical, Visibility = $HasClientStatements << ToVisibility ] {
                                 Grid [ Style = @LedgerColumns ] {
                                     ColumnDefinitions {
                                         ColumnDefinition [ Width = GridLength.Star ]
@@ -397,7 +340,7 @@ resources ClientsResources {
                                     TextBlock [ Grid.Column = 4, Text = "Attempts", Style = @LedgerHeader ]
                                     TextBlock [ Grid.Column = 5, Text = "Last error", Style = @LedgerHeader ]
                                 }
-                                ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $Statements, ItemTemplate = @StatementRowTemplate ]
+                                ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $ClientStatements, ItemTemplate = @StatementRowTemplate ]
                             }
                         }
                     }
@@ -488,6 +431,149 @@ resources ClientsResources {
             TextBlock [ Grid.Column = 3, Text = $DeliveredLabel, Foreground = @Fg2 ]
             TextBlock [ Grid.Column = 4, Text = $AttemptsText, Foreground = @Fg1 ]
             TextBlock [ Grid.Column = 5, Text = $LastErrorLabel, Foreground = @StateDangerInk, TextWrapping = Wrap ]
+        }
+    }
+
+    DataTemplate x:key="TenantRowTemplate" [ DataType = TenantRowViewModel ] {
+        Border [ Style = @LedgerCard ] {
+            StackPanel [ Orientation = Vertical ] {
+                Grid [ Margin = (0,0,0,8) ] {
+                    ColumnDefinitions {
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Auto ]
+                    }
+                    StackPanel [ Grid.Column = 0, Orientation = Vertical ] {
+                        TextBlock [ Text = $Name, Style = @UiLabel, Foreground = @Fg0 ]
+                        TextBlock [ Text = $TenantId, Style = @Code, Foreground = @Fg2 ]
+                    }
+                    StackPanel [ Grid.Column = 1, Orientation = Vertical, HorizontalAlignment = Right ] {
+                        TextBlock [ Text = "Created", Style = @LedgerHeader ]
+                        TextBlock [ Text = $CreatedLabel, Foreground = @Fg1 ]
+                    }
+                }
+
+                TextBlock [ Text = "Subscription", Style = @UiCaption, Foreground = @Fg1, Margin = (0,0,0,4) ]
+                TextBlock [ Text = "No subscription.", Foreground = @Fg2, Visibility = $HasNoSubscription << ToVisibility ]
+                Grid [ Visibility = $HasSubscription << ToVisibility, Margin = (0,0,0,8) ] {
+                    RowDefinitions {
+                        RowDefinition [ Height = GridLength.Auto ]
+                        RowDefinition [ Height = GridLength.Auto ]
+                    }
+                    ColumnDefinitions {
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Star ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 0, Orientation = Vertical, Margin = (0,0,0,8) ] {
+                        TextBlock [ Text = "Plan", Style = @LedgerHeader ]
+                        TextBlock [ Text = $SubscriptionPlan, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 1, Orientation = Vertical ] {
+                        TextBlock [ Text = "State", Style = @LedgerHeader ]
+                        TextBlock [ Text = $SubscriptionStateLabel, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 2, Orientation = Vertical ] {
+                        TextBlock [ Text = "Current period ends", Style = @LedgerHeader ]
+                        TextBlock [ Text = $CurrentPeriodEndLabel, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 3, Orientation = Vertical ] {
+                        TextBlock [ Text = "Cancels at", Style = @LedgerHeader ]
+                        TextBlock [ Text = $CancelsAtLabel, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 1, Grid.Column = 0, Orientation = Vertical ] {
+                        TextBlock [ Text = "Paddle subscription", Style = @LedgerHeader ]
+                        TextBlock [ Text = $PaddleSubscriptionId, Style = @Code, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 1, Grid.Column = 1, Orientation = Vertical ] {
+                        TextBlock [ Text = "Paddle customer", Style = @LedgerHeader ]
+                        TextBlock [ Text = $PaddleCustomerId, Style = @Code, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 1, Grid.Column = 2, Orientation = Vertical ] {
+                        TextBlock [ Text = "Paddle transaction", Style = @LedgerHeader ]
+                        TextBlock [ Text = $PaddleTransactionId, Style = @Code, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 1, Grid.Column = 3, Orientation = Vertical ] {
+                        TextBlock [ Text = "Updated", Style = @LedgerHeader ]
+                        TextBlock [ Text = $SubscriptionUpdatedLabel, Foreground = @Fg0 ]
+                    }
+                }
+
+                TextBlock [ Text = "Entitlement", Style = @UiCaption, Foreground = @Fg1, Margin = (0,0,0,4) ]
+                TextBlock [ Text = "No entitlement.", Foreground = @Fg2, Visibility = $HasNoEntitlement << ToVisibility ]
+                Grid [ Visibility = $HasEntitlement << ToVisibility, Margin = (0,0,0,8) ] {
+                    RowDefinitions {
+                        RowDefinition [ Height = GridLength.Auto ]
+                        RowDefinition [ Height = GridLength.Auto ]
+                    }
+                    ColumnDefinitions {
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Star ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 0, Orientation = Vertical, Margin = (0,0,0,8) ] {
+                        TextBlock [ Text = "Plan", Style = @LedgerHeader ]
+                        TextBlock [ Text = $EntitlementPlan, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 1, Orientation = Vertical ] {
+                        TextBlock [ Text = "State", Style = @LedgerHeader ]
+                        TextBlock [ Text = $EntitlementStateLabel, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 2, Orientation = Vertical ] {
+                        TextBlock [ Text = "Version", Style = @LedgerHeader ]
+                        TextBlock [ Text = $EntitlementVersionText, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 0, Grid.Column = 3, Orientation = Vertical ] {
+                        TextBlock [ Text = "Source", Style = @LedgerHeader ]
+                        TextBlock [ Text = $GrantLabel, Foreground = @Fg0 ]
+                    }
+                    StackPanel [ Grid.Row = 1, Grid.Column = 0, Orientation = Vertical ] {
+                        TextBlock [ Text = "Limits", Style = @LedgerHeader ]
+                        TextBlock [ Text = $EntitlementLimitsText, Foreground = @Fg0, TextWrapping = Wrap ]
+                    }
+                    StackPanel [ Grid.Row = 1, Grid.Column = 1, Orientation = Vertical ] {
+                        TextBlock [ Text = "Hold", Style = @LedgerHeader ]
+                        TextBlock [ Text = $HoldLabel, Foreground = @Fg0, TextWrapping = Wrap ]
+                    }
+                    StackPanel [ Grid.Row = 1, Grid.Column = 2, Orientation = Vertical ] {
+                        TextBlock [ Text = "Updated", Style = @LedgerHeader ]
+                        TextBlock [ Text = $EntitlementUpdatedLabel, Foreground = @Fg0 ]
+                    }
+                }
+
+                Grid [ Visibility = $IsNotOnHold << ToVisibility, Margin = (0,0,0,8) ] {
+                    ColumnDefinitions {
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Auto ]
+                    }
+                    TextBox [ Grid.Column = 0, UsesNativeInput = true, Text = $HoldReason, Placeholder = "Reason for the tenant hold", Margin = (0,0,8,0) ]
+                    Button [ Grid.Column = 1, Variant = Danger, Command = $HoldCommand ] {
+                        TextBlock [ Text = "Hold tenant" ]
+                    }
+                }
+                Button [ Variant = Secondary, Command = $ReleaseCommand, HorizontalAlignment = Left, Margin = (0,0,0,8),
+                         Visibility = $IsOnHold << ToVisibility ] {
+                    TextBlock [ Text = "Release tenant hold" ]
+                }
+
+                TextBlock [ Text = "Grant a plan that is not offered for purchase", Style = @UiCaption, Foreground = @Fg1, Margin = (0,0,0,4) ]
+                TextBlock [ Text = "No grant-only plans in the catalogue.", Foreground = @Fg2, Visibility = $HasNoGrantPlans << ToVisibility ]
+                Grid [ Visibility = $HasGrantPlans << ToVisibility, Margin = (0,0,0,8) ] {
+                    ColumnDefinitions {
+                        ColumnDefinition [ Width = GridLength.Star ]
+                        ColumnDefinition [ Width = GridLength.Auto ]
+                    }
+                    ComboBox [ Grid.Column = 0, ItemsSource = $GrantPlans, SelectedItem = $SelectedGrantPlan, Placeholder = "Choose plan", Margin = (0,0,8,0) ]
+                    Button [ Grid.Column = 1, Variant = Secondary, Command = $GrantCommand ] {
+                        TextBlock [ Text = "Grant plan" ]
+                    }
+                }
+
+                TextBlock [ Text = "Statement deliveries", Style = @UiCaption, Foreground = @Fg1, Margin = (0,0,0,4) ]
+                TextBlock [ Text = "No statements yet.", Foreground = @Fg2, Visibility = $HasNoStatements << ToVisibility ]
+                ListBox [ Style = @LedgerTableList, HorizontalAlignment = Stretch, ItemsSource = $Statements, ItemTemplate = @StatementRowTemplate, Visibility = $HasStatements << ToVisibility ]
+            }
         }
     }
 }

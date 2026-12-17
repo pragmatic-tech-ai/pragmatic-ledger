@@ -114,6 +114,26 @@ describe('staff API', () =>
         assert.equal((await f.Call('/api/ledger/clients/kim-lee/grant', staff, { TenantId: 'kim-shop', PlanId: 'team' })).Json.code, 'plan-purchasable')
     })
 
+    it('holds and releases one tenant alone, leaving the account unheld', async () =>
+    {
+        await f.Call(StaffApiPaths.Clients, staff, { Kind: 'person', Name: 'Kim Lee' })
+        await f.Harness.Service.RegisterTenant('kim-lee', 'kim-shop', 'Kim Shop')
+        await f.Call('/api/ledger/clients/kim-lee/grant', staff, { TenantId: 'kim-shop', PlanId: 'internal' })
+        const held = await f.Call('/api/ledger/clients/kim-lee/tenants/kim-shop/hold', staff, { Reason: 'abuse' })
+        assert.equal(held.Status, 200)
+        const heldTenant = (held.Json.Tenants as Record<string, unknown>[]).find(t => t.TenantId === 'kim-shop') as Record<string, unknown>
+        const heldEntitlement = heldTenant.Entitlement as Record<string, unknown>
+        assert.equal(heldEntitlement.Hold, true)
+        assert.equal(heldEntitlement.HoldReason, 'abuse')
+        assert.equal(heldEntitlement.State, 'suspended')
+        assert.equal(held.Json.Hold, false, 'the client account itself is not held')
+        const released = await f.Call('/api/ledger/clients/kim-lee/tenants/kim-shop/release', staff, {})
+        const releasedTenant = (released.Json.Tenants as Record<string, unknown>[]).find(t => t.TenantId === 'kim-shop') as Record<string, unknown>
+        const releasedEntitlement = releasedTenant.Entitlement as Record<string, unknown>
+        assert.equal(releasedEntitlement.Hold, false)
+        assert.equal(releasedEntitlement.State, 'active')
+    })
+
     it('reads strictly: unknown members and bad values are 400 invalid-request naming the member', async () =>
     {
         const unknown = await f.Call(StaffApiPaths.Clients, staff, { Kind: 'person', Name: 'X', Admin: 'me' })

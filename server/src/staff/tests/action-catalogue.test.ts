@@ -45,7 +45,7 @@ class Fixture
         return { Params: new Map([['clientId', 'acme']]), Body: body }
     }
 
-    /** Every ledger action id mapped to its reviewed ceiling: the twelve staff mutations, the re-homed logout
+    /** Every ledger action id mapped to its reviewed ceiling: the fourteen staff mutations, the re-homed logout
      *  (Autonomous) and the three Bucket-2 automation controls (None), which the gate must keep every service principal out of. */
     public static readonly Expected: ReadonlyMap<string, AutomationCeiling> = new Map([
         ['ledger.client.create', AutomationCeiling.Supervised],
@@ -59,6 +59,8 @@ class Fixture
         ['ledger.plan.grant', AutomationCeiling.Supervised],
         ['ledger.client.hold', AutomationCeiling.Supervised],
         ['ledger.client.release', AutomationCeiling.Supervised],
+        ['ledger.tenant.hold', AutomationCeiling.Supervised],
+        ['ledger.tenant.release', AutomationCeiling.Supervised],
         ['ledger.plan.upsert', AutomationCeiling.Supervised],
         ['ledger.campaign.create', AutomationCeiling.Supervised],
         ['ledger.campaign.add-code', AutomationCeiling.Supervised],
