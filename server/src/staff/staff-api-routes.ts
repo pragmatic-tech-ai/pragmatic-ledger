@@ -21,6 +21,7 @@ export class StaffApiPaths
     public static readonly Grant = StaffApiPaths.Client + '/grant'
     public static readonly Hold = StaffApiPaths.Client + '/hold'
     public static readonly Release = StaffApiPaths.Client + '/release'
+    public static readonly Cap = StaffApiPaths.Client + '/cap'
     public static readonly Tenant = StaffApiPaths.Client + '/tenants/:tenantId'
     public static readonly TenantHold = StaffApiPaths.Tenant + '/hold'
     public static readonly TenantRelease = StaffApiPaths.Tenant + '/release'
@@ -50,6 +51,7 @@ export class StaffApiRoutes
     private static readonly ActionClientCreate = 'ledger.client.create'
     private static readonly ActionClientHold = 'ledger.client.hold'
     private static readonly ActionClientRelease = 'ledger.client.release'
+    private static readonly ActionClientSetCap = 'ledger.client.set-cap'
     private static readonly ActionTenantHold = 'ledger.tenant.hold'
     private static readonly ActionTenantRelease = 'ledger.tenant.release'
     private static readonly ActionAdminAdd = 'ledger.admin.add'
@@ -75,12 +77,13 @@ export class StaffApiRoutes
     private static readonly IssuerPattern = /^https:\/\/\S+$/
     private static readonly MaxRole = 100
     private static readonly MaxReason = 500
+    private static readonly MaxTenants = 100000
     private static readonly EmailPattern = /^[^\s@]+@[^\s@]+$/
     private static readonly PositiveOrNull = ': must be a positive integer or null'
     private static readonly PendingIssuerReason = ': an administrator added by email alone is bound at the central login, so the issuer must be '
     private static readonly F = {
         Kind: 'Kind', Name: 'Name', Issuer: 'Issuer', Subject: 'Subject', Email: 'Email', Role: 'Role', PlanId: 'PlanId', TenantId: 'TenantId',
-        Reason: 'Reason', Description: 'Description', PaddlePriceId: 'PaddlePriceId', Offered: 'Offered', Limits: 'Limits',
+        Reason: 'Reason', Tenants: 'Tenants', Description: 'Description', PaddlePriceId: 'PaddlePriceId', Offered: 'Offered', Limits: 'Limits',
         CampaignId: 'CampaignId', Code: 'Code', MaxUses: 'MaxUses', ExpiresAt: 'ExpiresAt',
         Clients: 'Clients', People: 'People', Plans: 'Plans', Entitlements: 'Entitlements', Campaigns: 'Campaigns', Entries: 'Entries',
         CentralIssuer: 'CentralIssuer',
@@ -139,6 +142,12 @@ export class StaffApiRoutes
                 // A grant is tenant-scoped now: the body names the tenant of the client (the route path) to grant to.
                 const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.TenantId, StaffApiRoutes.F.PlanId])
                 await this.ledger.GrantPlan(StaffIdRule.Id.Read(fields, StaffApiRoutes.F.TenantId), StaffIdRule.Id.Read(fields, StaffApiRoutes.F.PlanId))
+            }),
+            this.ClientPost(P.Cap, StaffApiRoutes.ActionClientSetCap, AutomationCeiling.Supervised, async (clientId, body) =>
+            {
+                // The client-scope tenant cap: how many tenants this client may have provisioned (create-tenant is gated on it).
+                const fields = JsonFields.Of(body).OnlyKnown([StaffApiRoutes.F.Tenants])
+                await this.ledger.SetCap(clientId, fields.Integer(StaffApiRoutes.F.Tenants, { Min: 0, Max: StaffApiRoutes.MaxTenants }))
             }),
             this.ClientPost(P.Hold, StaffApiRoutes.ActionClientHold, AutomationCeiling.Supervised, async (clientId, body) =>
             {
