@@ -84,6 +84,9 @@ class Fixture
     public static readonly ApprovalHeader = 'pragmatic-approval'
     public static readonly PlansPath = '/api/ledger/plans'
     public static readonly PlanUpsertAction = 'ledger.plan.upsert'
+    public static readonly CapPath = '/api/ledger/clients/pragmatic/cap'
+    public static readonly SetCapAction = 'ledger.client.set-cap'
+    public static readonly CapValue = 42
     public static readonly AdminsPath = '/api/ledger/clients/pragmatic/admins'
     public static readonly CodesPath = '/api/ledger/campaigns/camp1/codes'
     public static readonly PolicyPath = '/api/automation/policy'
@@ -353,6 +356,26 @@ describe('ledger automation model (service principal end-to-end)', () =>
         assert.equal(wrongAud.status, 401)
         const person = await F.Send('POST', C.PlansPath, await F.Bearer({ principal: 'person' }), JSON.stringify(C.PlanBody))
         assert.equal(person.status, 401)
+    })
+
+    it('scenario 7 — set-cap is Supervised: queue (202), human approve, agent redeem sets the client cap (200), replay 409', async () =>
+    {
+        const bearer = await F.Bearer()
+        const body = JSON.stringify({ Tenants: C.CapValue })
+        const queued = await F.Send('POST', C.CapPath, bearer, body)
+        assert.equal(queued.status, 202)
+        const approval = (JSON.parse(queued.body) as { approval: { id: string, action: string } }).approval
+        assert.equal(approval.action, C.SetCapAction)
+
+        const cookie = await F.StaffCookie()
+        assert.ok((await F.Send('POST', C.ApprovalsPath + approval.id + C.ApproveSuffix, { cookie })).status < 300)
+
+        const redeemed = await F.Send('POST', C.CapPath, { ...bearer, [C.ApprovalHeader]: approval.id }, body)
+        assert.equal(redeemed.status, 200)
+        assert.equal((JSON.parse(redeemed.body) as { Cap: number | null }).Cap, C.CapValue, 'the redeemed set-cap set the client tenant cap')
+
+        const replay = await F.Send('POST', C.CapPath, { ...bearer, [C.ApprovalHeader]: approval.id }, body)
+        assert.equal(replay.status, 409)
     })
 })
 
